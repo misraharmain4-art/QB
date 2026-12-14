@@ -1,0 +1,133 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html {
+    @apply scroll-smooth;
+    font-size: 16px;
+  }
+
+  body {
+    @apply bg-background text-text font-sans antialiased;
+    min-height: 100vh;
+  }
+
+  /* Custom scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { @apply bg-mint; }
+  ::-webkit-scrollbar-thumb { @apply bg-primary rounded-full; }
+  ::-webkit-scrollbar-thumb:hover { @apply bg-primary-dark; }
+}
+
+@layer components {
+  /* ── Buttons ─────────────────────────────────────────────────────────── */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2
+           bg-primary hover:bg-primary-dark active:bg-primary-dark
+           text-white font-semibold
+           px-5 py-2.5 rounded-xl
+           transition-all duration-200
+           focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2
+           bg-mint hover:bg-mint-dark
+           text-primary font-semibold
+           px-5 py-2.5 rounded-xl
+           transition-all duration-200
+           focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-outline {
+    @apply inline-flex items-center justify-center gap-2
+           border-2 border-primary text-primary
+           hover:bg-mint
+           font-semibold px-5 py-2.5 rounded-xl
+           transition-all duration-200
+           focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2
+           text-text-muted hover:text-primary hover:bg-mint
+           font-medium px-3 py-2 rounded-lg
+           transition-all duration-200;
+  }
+
+  /* ── Cards ───────────────────────────────────────────────────────────── */
+  .card {
+    @apply bg-surface rounded-2xl shadow-card border border-border
+           transition-shadow duration-200 hover:shadow-hover;
+  }
+
+  .card-flat {
+    @apply bg-surface rounded-2xl border border-border;
+  }
+
+  /* ── Form inputs ─────────────────────────────────────────────────────── */
+  .input {
+    @apply w-full px-4 py-3 rounded-xl border border-border
+           bg-surface text-text placeholder-text-light
+           focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent
+           transition-all duration-200;
+  }
+
+  .input-error {
+    @apply border-accent-red focus:ring-accent-red;
+  }
+
+  .label {
+    @apply block text-sm font-semibold text-text mb-1.5;
+  }
+
+  .error-message {
+    @apply text-xs text-accent-red mt-1;
+  }
+
+  /* ── Badges ──────────────────────────────────────────────────────────── */
+  .badge {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold;
+  }
+
+  .badge-green  { @apply badge bg-mint text-primary; }
+  .badge-yellow { @apply badge bg-yellow-100 text-yellow-700; }
+  .badge-red    { @apply badge bg-red-100 text-red-700; }
+  .badge-gray   { @apply badge bg-gray-100 text-gray-700; }
+  .badge-blue   { @apply badge bg-blue-100 text-blue-700; }
+
+  /* ── Page layout ─────────────────────────────────────────────────────── */
+  .page-container {
+    @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;
+  }
+
+  .section-title {
+    @apply font-display text-2xl font-bold text-text;
+  }
+
+  /* ── Skeleton loader ─────────────────────────────────────────────────── */
+  .skeleton {
+    @apply bg-gradient-to-r from-mint via-white to-mint bg-[length:400%_100%]
+           animate-[shimmer_1.5s_ease-in-out_infinite] rounded-lg;
+  }
+
+  /* ── Availability tags ───────────────────────────────────────────────── */
+  .tag-in-stock     { @apply badge-green; }
+  .tag-low-stock    { @apply badge-yellow; }
+  .tag-out-of-stock { @apply badge-red; }
+}
+
+@layer utilities {
+  .text-balance { text-wrap: balance; }
+}
+
+/* Shimmer keyframe for skeletons */
+@keyframes shimmer {
+  0%   { background-position: 100% 50%; }
+  100% { background-position: 0%   50%; }
+}
