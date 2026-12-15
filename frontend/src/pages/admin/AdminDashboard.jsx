@@ -1,8 +1,9 @@
-﻿import { useQuery } from '@tanstack/react-query';
+﻿import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
   Users, Store, ShoppingBag, TrendingUp, DollarSign,
-  AlertCircle, Package, Truck, ArrowRight, CheckCircle2
+  AlertCircle, Package, Truck, ArrowRight, CheckCircle2, CalendarClock
 } from 'lucide-react';
 import api from '../../services/api';
 import StatCard from '../../components/common/StatCard';
@@ -10,9 +11,11 @@ import PageHeader from '../../components/common/PageHeader';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 
 export default function AdminDashboard() {
+  const [range, setRange] = useState('all');
+
   const { data: kpis, isLoading } = useQuery({
-    queryKey: ['admin-kpis'],
-    queryFn: () => api.get('/admin/dashboard/kpis').then(r => r.data.data),
+    queryKey: ['admin-kpis', range],
+    queryFn: () => api.get(`/admin/dashboard/kpis?range=${range}`).then(r => r.data.data),
   });
 
   const { data: pendingStores } = useQuery({
@@ -27,10 +30,32 @@ export default function AdminDashboard() {
 
   if (isLoading) return <LoadingSpinner />;
   const k = kpis || {};
+  const trend = k.daily_revenue || [];
+  const maxRev = Math.max(1, ...trend.map((d) => Number(d.revenue || 0)));
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Admin Dashboard" subtitle="Platform overview" />
+      <PageHeader
+        title="Admin Dashboard"
+        subtitle="Platform overview & real-time analytics"
+        action={
+          <div className="flex items-center gap-2">
+            <select
+              value={range}
+              onChange={(e) => setRange(e.target.value)}
+              className="input text-xs py-2 px-3"
+            >
+              <option value="all">All Time</option>
+              <option value="today">Today</option>
+              <option value="7d">Last 7 Days</option>
+              <option value="30d">Last 30 Days</option>
+            </select>
+            <Link to="/admin/expiry" className="btn-outline text-xs py-2 px-3 gap-1.5">
+              <CalendarClock className="w-3.5 h-3.5 text-primary" /> Expiry Monitor
+            </Link>
+          </div>
+        }
+      />
 
       {/* Top KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -45,6 +70,54 @@ export default function AdminDashboard() {
         <StatCard label="Active Orders"       value={k.active_orders       ?? 0}  icon={ShoppingBag} color="yellow"  />
         <StatCard label="Gross Merchandise"   value={`₹${Number(k.total_gmv || 0).toFixed(0)}`}    icon={TrendingUp} color="green" />
         <StatCard label="Platform Revenue"    value={`₹${Number(k.platform_revenue || 0).toFixed(0)}`} icon={DollarSign} color="blue" />
+      </div>
+
+      {/* Revenue trend & order status breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="card p-5">
+          <h2 className="font-semibold text-text mb-4 text-sm">Revenue Trend (Last 14 Days)</h2>
+          {trend.length === 0 ? (
+            <p className="text-sm text-text-muted py-6 text-center">No recent revenue data.</p>
+          ) : (
+            <div className="flex items-end gap-2 h-32 pt-2">
+              {trend.map((d) => {
+                const pct = Math.max(8, Math.round((Number(d.revenue || 0) / maxRev) * 100));
+                return (
+                  <div key={d.day} className="flex-1 flex flex-col items-center gap-1 group">
+                    <div
+                      className="w-full bg-primary/80 hover:bg-primary rounded-t-md transition-all"
+                      style={{ height: `${pct}%` }}
+                      title={`${d.day}: ₹${Number(d.revenue).toFixed(0)} (${d.orders} orders)`}
+                    />
+                    <span className="text-[10px] text-text-muted">{d.day.slice(5)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="card p-5">
+          <h2 className="font-semibold text-text mb-4 text-sm">Order Status & Stock Summary</h2>
+          <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="bg-background rounded-xl p-3">
+              <p className="text-xs text-text-muted">Delivered Orders</p>
+              <p className="text-lg font-bold text-green-600">{k.delivered_orders ?? 0}</p>
+            </div>
+            <div className="bg-background rounded-xl p-3">
+              <p className="text-xs text-text-muted">Cancelled Orders</p>
+              <p className="text-lg font-bold text-red-500">{k.cancelled_orders ?? 0}</p>
+            </div>
+            <div className="bg-background rounded-xl p-3">
+              <p className="text-xs text-text-muted">Catalog Products</p>
+              <p className="text-lg font-bold text-text">{k.total_products ?? 0}</p>
+            </div>
+            <div className="bg-background rounded-xl p-3">
+              <p className="text-xs text-text-muted">Low / Out of Stock SKUs</p>
+              <p className="text-lg font-bold text-yellow-600">{k.low_stock_count ?? 0}</p>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

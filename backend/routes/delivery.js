@@ -188,16 +188,30 @@ router.patch('/assignments/:id/deliver', async (req, res) => {
     if (!assignment || assignment.delivery_partner_id !== req.user.user_id) {
       return errorResponse(res, 'Assignment not found', 404);
     }
+    const { otp_code, lat, lng } = req.body || {};
+    if (otp_code || (lat !== undefined && lng !== undefined)) {
+      await pool.execute(
+        `INSERT INTO delivery_proof (order_id, assignment_id, delivery_partner_id, otp_code, latitude, longitude)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [assignment.order_id, assignment.assignment_id, req.user.user_id, otp_code || null, lat ?? null, lng ?? null]
+      );
+    }
     await pool.execute(
       "UPDATE delivery_assignments SET assignment_status = 'delivered', delivered_at = NOW() WHERE assignment_id = ?",
       [req.params.id]
     );
     await OrderService.updateOrderStatus(assignment.order_id, 'delivered', req.user.user_id);
-    await pool.execute(
-      `INSERT INTO financial_transactions (order_id, beneficiary_type, beneficiary_id, transaction_type, amount, status, reference_id)
-       VALUES (?, 'delivery_partner', ?, 'delivery_earning', ?, 'completed', ?)`,
-      [assignment.order_id, req.user.user_id, assignment.earning_amount, `DEL-${assignment.assignment_id}`]
+    const [[existingEarn]] = await pool.query(
+      "SELECT transaction_id FROM financial_transactions WHERE reference_id = ? AND beneficiary_type = 'delivery_partner' LIMIT 1",
+      [`DEL-${assignment.assignment_id}`]
     );
+    if (!existingEarn) {
+      await pool.execute(
+        `INSERT INTO financial_transactions (order_id, beneficiary_type, beneficiary_id, transaction_type, amount, status, reference_id)
+         VALUES (?, 'delivery_partner', ?, 'delivery_earning', ?, 'completed', ?)`,
+        [assignment.order_id, req.user.user_id, assignment.earning_amount, `DEL-${assignment.assignment_id}`]
+      );
+    }
     return successResponse(res, null, 'Order delivered');
   } catch (err) {
     return errorResponse(res, err.message, err.statusCode || 500);
@@ -207,16 +221,52 @@ router.patch('/assignments/:id/deliver', async (req, res) => {
 router.post('/location', async (req, res) => {
   try {
     const { assignment_id, lat, lng } = req.body;
-    if (!assignment_id || lat === undefined || lng === undefined) {
-      return errorResponse(res, 'assignment_id, lat, and lng are required', 400);
+    const latNum = Number(lat);
+    const lngNum = Number(lng);
+    if (
+      !assignment_id ||
+      !Number.isFinite(latNum) ||
+      !Number.isFinite(lngNum) ||
+      latNum < -90 ||
+      latNum > 90 ||
+      lngNum < -180 ||
+      lngNum > 180
+    ) {
+      return errorResponse(res, 'Valid assignment_id, lat (-90..90), and lng (-180..180) are required', 400);
+    }
+    const [[assignment]] = await pool.query('SELECT assignment_id, order_id, delivery_partner_id FROM delivery_assignments WHERE assignment_id = ? LIMIT 1', [assignment_id]);
+    if (!assignment || assignment.delivery_partner_id !== req.user.user_id) {
+      return errorResponse(res, 'Unauthorized or assignment not found', 403);
     }
     await pool.execute(
       'INSERT INTO location_updates (assignment_id, delivery_partner_id, latitude, longitude) VALUES (?, ?, ?, ?)',
-      [assignment_id, req.user.user_id, lat, lng]
+      [assignment_id, req.user.user_id, latNum, lngNum]
     );
     const io = req.app.get('io');
-    if (io) io.emit(`delivery:location:${assignment_id}`, { lat, lng, timestamp: new Date().toISOString() });
+    if (io) {
+      const payload = { assignment_id: Number(assignment_id), order_id: assignment.order_id, lat: latNum, lng: lngNum, timestamp: new Date().toISOString() };
+      io.to(`order:${assignment.order_id}`).emit(`delivery:location:${assignment_id}`, payload);
+      io.to(`order:${assignment.order_id}`).emit('delivery:locationUpdated', payload);
+    }
     return successResponse(res, null, 'Location updated');
+  } catch (err) {
+    return errorResponse(res, err.message, 500);
+  }
+});
+
+router.post('/assignments/:id/proof', async (req, res) => {
+  try {
+    const { otp_code, lat, lng } = req.body;
+    const [[assignment]] = await pool.query('SELECT * FROM delivery_assignments WHERE assignment_id = ?', [req.params.id]);
+    if (!assignment || assignment.delivery_partner_id !== req.user.user_id) {
+      return errorResponse(res, 'Assignment not found', 404);
+    }
+    await pool.execute(
+      `INSERT INTO delivery_proof (order_id, assignment_id, delivery_partner_id, otp_code, latitude, longitude)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [assignment.order_id, assignment.assignment_id, req.user.user_id, otp_code || null, lat || null, lng || null]
+    );
+    return successResponse(res, null, 'Delivery proof recorded', 201);
   } catch (err) {
     return errorResponse(res, err.message, 500);
   }

@@ -18,6 +18,7 @@ const poolConfig = {
   queueLimit:         0,
   enableKeepAlive:    true,
   keepAliveInitialDelay: 10000,
+  allowPublicKeyRetrieval: true,
 };
 
 // Enable SSL for production databases (PlanetScale, Aiven)

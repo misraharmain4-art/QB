@@ -13,6 +13,7 @@ export default function DPDeliveryPage() {
   const [locationActive, setLocationActive] = useState(false);
   const [liveCoords, setLiveCoords] = useState(null);
   const [gpsError, setGpsError] = useState(null);
+  const [otpCode, setOtpCode] = useState('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['dp-assignment', assignmentId],
@@ -25,7 +26,13 @@ export default function DPDeliveryPage() {
       if (action === 'accept')  return api.patch(`/delivery/assignments/${assignmentId}/accept`);
       if (action === 'reject')  return api.patch(`/delivery/assignments/${assignmentId}/reject`);
       if (action === 'pickup')  return api.patch(`/delivery/assignments/${assignmentId}/pickup`);
-      if (action === 'deliver') return api.patch(`/delivery/assignments/${assignmentId}/deliver`);
+      if (action === 'deliver') {
+        return api.patch(`/delivery/assignments/${assignmentId}/deliver`, {
+          otp_code: otpCode || undefined,
+          lat: liveCoords?.lat,
+          lng: liveCoords?.lng,
+        });
+      }
     },
     onSuccess: () => {
       qc.invalidateQueries(['dp-assignment', assignmentId]);
@@ -181,10 +188,18 @@ export default function DPDeliveryPage() {
           </button>
         )}
         {a.assignment_status === 'picked_up' && (
-          <button onClick={() => mutation.mutate('deliver')} disabled={mutation.isLoading}
-                  className="btn-primary w-full justify-center gap-2 bg-green-600 hover:bg-green-700">
-            <CheckCircle2 className="w-4 h-4" /> Confirm Delivery
-          </button>
+          <div className="space-y-2.5">
+            <input
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value)}
+              placeholder="Customer Delivery OTP / Proof code (optional)"
+              className="input text-sm"
+            />
+            <button onClick={() => mutation.mutate('deliver')} disabled={mutation.isLoading}
+                    className="btn-primary w-full justify-center gap-2 bg-green-600 hover:bg-green-700">
+              <CheckCircle2 className="w-4 h-4" /> Confirm Delivery
+            </button>
+          </div>
         )}
       </div>
 

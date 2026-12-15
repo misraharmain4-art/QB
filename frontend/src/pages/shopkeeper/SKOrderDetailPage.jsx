@@ -1,8 +1,8 @@
 ﻿import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Package, MapPin, Phone, Clock, ChevronLeft,
-  CheckCircle2, XCircle, Truck, QrCode
+  MapPin, Phone, Clock, ChevronLeft,
+  CheckCircle2, QrCode
 } from 'lucide-react';
 import api from '../../services/api';
 import LoadingSpinner from '../../components/common/LoadingSpinner';

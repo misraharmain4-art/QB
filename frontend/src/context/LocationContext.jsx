@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { MapPin, Navigation, Search, X, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
@@ -47,6 +47,8 @@ export function LocationProvider({ children }) {
   const [permissionState, setPermissionState] = useState('prompt');
   const [gpsError, setGpsError] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const watchIdRef = useRef(null);
+  const lastWatchCoordsRef = useRef(null);
 
   const saveLocation = useCallback((loc) => {
     setLocation(loc);
@@ -107,8 +109,9 @@ export function LocationProvider({ children }) {
 
           setPermissionState('granted');
           saveLocation(resolved);
+          lastWatchCoordsRef.current = { lat, lng };
           setDetecting(false);
-          if (!silent) toast.success(`GPS locked: ${resolved.label}`);
+          if (!silent) toast.success(`Live GPS active: ${resolved.label}`);
           resolve(resolved);
         },
         (err) => {
@@ -129,9 +132,48 @@ export function LocationProvider({ children }) {
     });
   }, [saveLocation]);
 
-  // Monitor permission state and request GPS automatically on initial load
+  // Monitor permission state, auto-detect GPS on mount, and keep live watch active when granted
   useEffect(() => {
     let mounted = true;
+
+    const startWatch = () => {
+      if (!('geolocation' in navigator) || watchIdRef.current !== null) return;
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        async (pos) => {
+          if (!mounted) return;
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const prev = lastWatchCoordsRef.current;
+          const movedKm = prev ? haversineKm(prev.lat, prev.lng, lat, lng) : 999;
+          if (movedKm < 0.1) return; // avoid redundant reverse-geocode calls for tiny jitter
+          lastWatchCoordsRef.current = { lat, lng };
+          const accuracy = Math.round(pos.coords.accuracy || 0);
+          let resolved = {
+            lat,
+            lng,
+            accuracy,
+            label: `GPS (${lat.toFixed(3)}, ${lng.toFixed(3)})`,
+            city: 'Current GPS',
+            state: '',
+            pincode: '',
+            address_line1: '',
+            source: 'gps',
+            updatedAt: new Date().toISOString(),
+          };
+          try {
+            const { data } = await api.get(`/location/reverse?lat=${lat}&lng=${lng}`);
+            if (data?.data) {
+              resolved = { ...resolved, ...data.data, lat, lng, accuracy, source: 'gps', updatedAt: new Date().toISOString() };
+            }
+          } catch {
+            /* keep coordinate fallback */
+          }
+          if (mounted) saveLocation(resolved);
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
+      );
+    };
 
     if (navigator.permissions?.query) {
       navigator.permissions
@@ -139,21 +181,32 @@ export function LocationProvider({ children }) {
         .then((status) => {
           if (!mounted) return;
           setPermissionState(status.state);
-          status.onchange = () => setPermissionState(status.state);
+          if (status.state === 'granted') startWatch();
+          status.onchange = () => {
+            if (!mounted) return;
+            setPermissionState(status.state);
+            if (status.state === 'granted') {
+              detectGPS({ silent: true });
+              startWatch();
+            }
+          };
         })
         .catch(() => {});
     }
 
-    const stored = loadStoredLocation();
-    const isStale = !stored.updatedAt || Date.now() - new Date(stored.updatedAt).getTime() > 5 * 60 * 1000;
-    if (stored.source !== 'manual' && isStale) {
-      detectGPS({ silent: true });
-    }
+    // Always attempt live GPS unlock on load
+    detectGPS({ silent: true }).then((res) => {
+      if (res && mounted) startWatch();
+    });
 
     return () => {
       mounted = false;
+      if (watchIdRef.current !== null && 'geolocation' in navigator) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
     };
-  }, [detectGPS]);
+  }, [detectGPS, saveLocation]);
 
   const setManualLocation = useCallback(
     (loc) => {

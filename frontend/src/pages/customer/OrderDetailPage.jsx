@@ -2,11 +2,13 @@
 import { useParams, Link } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import {
-  Package, MapPin, Clock, Bike, CheckCircle2,
-  XCircle, AlertCircle, Store, ChevronRight, Phone, Navigation
+  Package, MapPin, Clock, CheckCircle2,
+  XCircle, Store, ChevronRight, Navigation
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../services/api';
+import { getStoredUser } from '../../utils/storage';
+import GoogleMapView from '../../components/common/GoogleMapView';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import toast from 'react-hot-toast';
 
@@ -75,12 +77,23 @@ export default function OrderDetailPage() {
   useEffect(() => {
     if (!assignmentId || !['assigned', 'picked_up', 'out_for_delivery'].includes(orderStatus)) return;
     const socketUrl = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5001';
-    const socket = io(socketUrl, { transports: ['websocket', 'polling'] });
+    const stored = getStoredUser();
+    const socket = io(socketUrl, {
+      transports: ['websocket', 'polling'],
+      auth: stored?.token ? { token: stored.token } : undefined,
+    });
+    socket.emit('join_order', orderId);
     socket.on(`delivery:location:${assignmentId}`, (coords) => {
       setLiveLoc(coords);
     });
-    return () => socket.disconnect();
-  }, [assignmentId, orderStatus]);
+    socket.on('order_status', () => {
+      qc.invalidateQueries(['order', orderId]);
+    });
+    return () => {
+      socket.emit('leave_order', orderId);
+      socket.disconnect();
+    };
+  }, [assignmentId, orderStatus, orderId, qc]);
 
   const cancelMutation = useMutation({
     mutationFn: () => api.post(`/orders/${orderId}/cancel`),
@@ -221,6 +234,12 @@ export default function OrderDetailPage() {
                   >
                     <MapPin className="w-3.5 h-3.5" /> View on Map
                   </a>
+                  <GoogleMapView
+                    storeLocation={order.store_lat ? { lat: order.store_lat, lng: order.store_lng, label: order.store_name } : null}
+                    deliveryLocation={order.delivery_lat ? { lat: order.delivery_lat, lng: order.delivery_lng, label: 'Delivery' } : null}
+                    partnerLocation={{ lat, lng }}
+                    height="180px"
+                  />
                 </div>
               );
             })()}
@@ -250,6 +269,20 @@ export default function OrderDetailPage() {
               </span>
             </div>
           </div>
+
+          {Array.isArray(order.status_history) && order.status_history.length > 0 && (
+            <div className="card p-4">
+              <h3 className="text-xs font-semibold text-text-muted uppercase tracking-wide mb-3">Status Timeline</h3>
+              <div className="space-y-2">
+                {order.status_history.map((h) => (
+                  <div key={h.history_id} className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-text capitalize">{h.status.replace(/_/g, ' ')}</span>
+                    <span className="text-text-muted">{new Date(h.created_at).toLocaleString('en-IN')}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

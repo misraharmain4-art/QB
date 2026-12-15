@@ -5,6 +5,7 @@ const StoreModel = require('../models/StoreModel');
 const OrderModel = require('../models/OrderModel');
 const InventoryModel = require('../models/InventoryModel');
 const OrderService = require('../services/OrderService');
+const ExpiryService = require('../services/ExpiryService');
 const { authenticate, authorize } = require('../middleware/auth');
 const { successResponse, errorResponse } = require('../utils/apiResponse');
 const logger = require('../utils/logger');
@@ -32,6 +33,48 @@ router.get('/store', async (req, res) => {
     return successResponse(res, store, store ? 'Store retrieved' : 'No store registered yet');
   } catch (err) {
     logger.error('Shopkeeper get store error:', err);
+    return errorResponse(res, err.message, 500);
+  }
+});
+
+router.post('/products', async (req, res) => {
+  try {
+    const store = await getMyStore(req.user.user_id);
+    if (!store) return errorResponse(res, 'Register a store first', 400);
+
+    const { category_id, name, brand, sku, unit, description, image_url, price, quantity_available, batch_number, mfg_date, expiry_date } = req.body;
+    if (!category_id || !name || !unit || price === undefined || quantity_available === undefined) {
+      return errorResponse(res, 'category_id, name, unit, price, and quantity_available are required', 400);
+    }
+
+    const [prodRes] = await pool.execute(
+      `INSERT INTO products (category_id, name, brand, sku, unit, description, image_url, is_active, approval_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'pending')`,
+      [category_id, name, brand || null, sku || null, unit, description || null, image_url || null]
+    );
+    const productId = prodRes.insertId;
+    const invId = await InventoryModel.create(store.store_id, {
+      productId,
+      price: parseFloat(price),
+      quantity: parseInt(quantity_available, 10),
+      unitLabel: unit,
+      isListed: true,
+    });
+
+    if (batch_number && expiry_date) {
+      const daysLeft = Math.ceil((new Date(expiry_date) - new Date()) / (1000 * 60 * 60 * 24));
+      const status = ExpiryService.classifyDaysLeft(daysLeft);
+      await pool.execute(
+        `INSERT INTO inventory_batches
+           (store_id, inventory_id, product_id, batch_number, mfg_date, expiry_date, selling_price, received_qty, available_qty, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [store.store_id, invId, productId, batch_number, mfg_date || null, expiry_date, parseFloat(price), parseInt(quantity_available, 10), parseInt(quantity_available, 10), status]
+      );
+    }
+
+    return successResponse(res, { product_id: productId, inventory_id: invId, approval_status: 'pending' }, 'Product submitted for approval', 201);
+  } catch (err) {
+    logger.error('Shopkeeper submit product error:', err);
     return errorResponse(res, err.message, 500);
   }
 });

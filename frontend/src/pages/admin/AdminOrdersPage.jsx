@@ -1,6 +1,6 @@
 ﻿import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Search, XCircle } from 'lucide-react';
+import { Search, XCircle, RotateCcw } from 'lucide-react';
 import api from '../../services/api';
 import PageHeader from '../../components/common/PageHeader';
 import DataTable from '../../components/common/DataTable';
@@ -38,6 +38,12 @@ export default function AdminOrdersPage() {
     onError: (e) => toast.error(e.response?.data?.error?.message || 'Failed'),
   });
 
+  const refundMutation = useMutation({
+    mutationFn: (order_id) => api.post('/payments/refund', { order_id, reason: 'Admin initiated refund' }),
+    onSuccess: () => { qc.invalidateQueries(['admin-orders']); toast.success('Refund processed'); },
+    onError: (e) => toast.error(e.response?.data?.error?.message || 'Refund failed'),
+  });
+
   const columns = [
     { key: 'order_id',    label: 'Order',   render: v => <span className="font-semibold">#{v}</span> },
     { key: 'customer_name', label: 'Customer', render: (v, row) => (
@@ -55,12 +61,20 @@ export default function AdminOrdersPage() {
     { key: 'grand_total', label: 'Total', render: v => <span className="font-semibold">₹{Number(v).toFixed(0)}</span> },
     { key: 'created_at',  label: 'Date',  render: v => new Date(v).toLocaleDateString('en-IN') },
     { key: 'order_id', label: 'Actions', render: (id, row) => (
-      !['cancelled','delivered','refunded'].includes(row.order_status) && (
-        <button onClick={() => { if (window.confirm('Cancel this order?')) cancelMutation.mutate(id); }}
-                className="w-7 h-7 rounded-lg hover:bg-red-50 flex items-center justify-center">
-          <XCircle className="w-3.5 h-3.5 text-red-400" />
-        </button>
-      )
+      <div className="flex items-center gap-1">
+        {!['cancelled','delivered','refunded'].includes(row.order_status) && (
+          <button onClick={() => { if (window.confirm('Cancel this order?')) cancelMutation.mutate(id); }}
+                  className="w-7 h-7 rounded-lg hover:bg-red-50 flex items-center justify-center" title="Cancel order">
+            <XCircle className="w-3.5 h-3.5 text-red-400" />
+          </button>
+        )}
+        {row.payment_status === 'paid' && row.order_status !== 'refunded' && (
+          <button onClick={() => { if (window.confirm(`Refund Order #${id}?`)) refundMutation.mutate(id); }}
+                  className="w-7 h-7 rounded-lg hover:bg-blue-50 flex items-center justify-center" title="Refund payment">
+            <RotateCcw className="w-3.5 h-3.5 text-blue-500" />
+          </button>
+        )}
+      </div>
     )},
   ];
 

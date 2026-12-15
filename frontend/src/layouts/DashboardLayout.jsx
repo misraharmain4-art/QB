@@ -2,7 +2,7 @@
 import {
   LayoutDashboard, Store, Package, ShoppingBag, DollarSign,
   Users, Settings, LogOut, Truck, ClipboardList, ShoppingCart,
-  TrendingUp, Menu, X
+  TrendingUp, Menu, Tag, CalendarClock, Layers, ShieldAlert
 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -12,6 +12,7 @@ const navItems = {
     { to: '/shopkeeper',           label: 'Dashboard',   Icon: LayoutDashboard },
     { to: '/shopkeeper/store',     label: 'My Store',    Icon: Store },
     { to: '/shopkeeper/inventory', label: 'Inventory',   Icon: Package },
+    { to: '/shopkeeper/expiry',    label: 'Expiry',      Icon: CalendarClock },
     { to: '/shopkeeper/orders',    label: 'Orders',      Icon: ShoppingBag },
     { to: '/shopkeeper/earnings',  label: 'Earnings',    Icon: DollarSign },
   ],
@@ -21,12 +22,18 @@ const navItems = {
     { to: '/delivery/earnings',    label: 'Earnings',     Icon: TrendingUp },
   ],
   admin: [
-    { to: '/admin',          label: 'Dashboard',  Icon: LayoutDashboard },
-    { to: '/admin/users',    label: 'Users',      Icon: Users },
-    { to: '/admin/stores',   label: 'Stores',     Icon: Store },
-    { to: '/admin/orders',   label: 'Orders',     Icon: ClipboardList },
-    { to: '/admin/finance',  label: 'Finance',    Icon: DollarSign },
-    { to: '/admin/config',   label: 'Settings',   Icon: Settings },
+    { to: '/admin',            label: 'Dashboard',  Icon: LayoutDashboard },
+    { to: '/admin/users',      label: 'Users',      Icon: Users },
+    { to: '/admin/stores',     label: 'Stores',     Icon: Store },
+    { to: '/admin/products',   label: 'Products',   Icon: Package },
+    { to: '/admin/categories', label: 'Categories', Icon: Layers },
+    { to: '/admin/orders',     label: 'Orders',     Icon: ClipboardList },
+    { to: '/admin/deliveries', label: 'Deliveries', Icon: Truck },
+    { to: '/admin/expiry',     label: 'Expiry',     Icon: CalendarClock },
+    { to: '/admin/coupons',    label: 'Coupons',    Icon: Tag },
+    { to: '/admin/finance',    label: 'Finance',    Icon: DollarSign },
+    { to: '/admin/operations', label: 'Operations', Icon: ShieldAlert },
+    { to: '/admin/config',     label: 'Settings',   Icon: Settings },
   ],
 };
 

@@ -2,10 +2,59 @@ const OrderModel = require('../models/OrderModel');
 const CartModel = require('../models/CartModel');
 const InventoryModel = require('../models/InventoryModel');
 const StoreModel = require('../models/StoreModel');
+const ExpiryService = require('./ExpiryService');
+const EmailService = require('./EmailService');
 const { pool } = require('../config/database');
 const logger = require('../utils/logger');
 
+let ioInstance = null;
+
 class OrderService {
+  static setIO(io) {
+    ioInstance = io;
+  }
+
+  static _emitOrderEvent(orderId, event, payload) {
+    if (ioInstance) {
+      ioInstance.to(`order:${orderId}`).emit(event, payload);
+    }
+  }
+
+  static async validateCoupon(conn, couponCode, subtotal) {
+    if (!couponCode || !String(couponCode).trim()) {
+      return { coupon: null, discount: 0 };
+    }
+    const code = String(couponCode).trim().toUpperCase();
+    const [rows] = await conn.query('SELECT * FROM coupons WHERE code = ? AND is_active = 1 LIMIT 1', [code]);
+    const coupon = rows[0];
+    if (!coupon) {
+      throw Object.assign(new Error('Invalid or inactive coupon code'), { statusCode: 400 });
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    if (coupon.start_date && new Date(coupon.start_date).toISOString().slice(0, 10) > today) {
+      throw Object.assign(new Error('Coupon is not active yet'), { statusCode: 400 });
+    }
+    if (coupon.expiry_date && new Date(coupon.expiry_date).toISOString().slice(0, 10) < today) {
+      throw Object.assign(new Error('Coupon has expired'), { statusCode: 400 });
+    }
+    if (coupon.usage_limit !== null && coupon.used_count >= coupon.usage_limit) {
+      throw Object.assign(new Error('Coupon usage limit reached'), { statusCode: 400 });
+    }
+    if (subtotal < parseFloat(coupon.min_order_amount || 0)) {
+      throw Object.assign(new Error(`Minimum order amount ₹${coupon.min_order_amount} required for ${code}`), { statusCode: 400 });
+    }
+
+    let discount =
+      coupon.discount_type === 'percentage'
+        ? (subtotal * parseFloat(coupon.discount_value)) / 100
+        : parseFloat(coupon.discount_value);
+
+    if (coupon.max_discount !== null) {
+      discount = Math.min(discount, parseFloat(coupon.max_discount));
+    }
+    discount = parseFloat(Math.min(subtotal, Math.max(0, discount)).toFixed(2));
+    return { coupon, discount };
+  }
   static async _getConfigMap(conn) {
     const [rows] = await conn.query('SELECT config_key, config_value FROM platform_config');
     return Object.fromEntries(rows.map((r) => [r.config_key, parseFloat(r.config_value)]));
@@ -69,6 +118,7 @@ class OrderService {
 
       let subtotal = 0;
       const orderItems = [];
+      const allBatchAllocations = [];
 
       for (const item of cart.items) {
         const inv = await InventoryModel.findById(item.inventory_id);
@@ -76,6 +126,8 @@ class OrderService {
           throw Object.assign(new Error(`Product ${item.name} is no longer available`), { statusCode: 404 });
         }
 
+        const allocations = await ExpiryService.allocateFEFO(connection, store.store_id, inv.product_id, item.quantity, null);
+        allBatchAllocations.push(...allocations);
         await InventoryModel.decrementStock(connection, item.inventory_id, item.quantity);
 
         const unitPrice = parseFloat(inv.price);
@@ -90,7 +142,12 @@ class OrderService {
         });
       }
 
-      const grandTotal = subtotal + deliveryFee + platformFee;
+      const { coupon, discount } = await this.validateCoupon(connection, payload.coupon_code, subtotal);
+      if (coupon) {
+        await connection.execute('UPDATE coupons SET used_count = used_count + 1 WHERE coupon_id = ?', [coupon.coupon_id]);
+      }
+
+      const grandTotal = parseFloat(Math.max(0, subtotal + deliveryFee + platformFee - discount).toFixed(2));
       const pickupCode =
         fulfillmentType === 'self_pickup' ? String(Math.floor(100000 + Math.random() * 900000)) : null;
 
@@ -104,7 +161,7 @@ class OrderService {
         subtotal,
         delivery_fee: deliveryFee,
         platform_fee: platformFee,
-        discount: 0,
+        discount,
         grand_total: grandTotal,
         pickup_code: pickupCode,
         notes: payload.notes || null,
@@ -114,6 +171,20 @@ class OrderService {
       await OrderModel.insertItems(
         connection,
         orderItems.map((i) => ({ ...i, order_id: orderId }))
+      );
+
+      for (const alloc of allBatchAllocations) {
+        await connection.execute(
+          `INSERT INTO order_batch_allocations (order_id, batch_id, product_id, quantity)
+           VALUES (?, ?, ?, ?)`,
+          [orderId, alloc.batch_id, alloc.product_id, alloc.quantity]
+        );
+      }
+
+      await connection.execute(
+        `INSERT INTO order_status_history (order_id, status, changed_by, notes)
+         VALUES (?, 'placed', ?, ?)`,
+        [orderId, userId, coupon ? `Coupon applied: ${coupon.code}` : 'Order placed']
       );
 
       // Record payment intent
@@ -138,7 +209,11 @@ class OrderService {
       await connection.commit();
       logger.info(`Order created: ${orderId} for user ${userId}`);
 
-      return await OrderModel.getOrderWithDetails(orderId);
+      const createdOrder = await OrderModel.getOrderWithDetails(orderId);
+      if (createdOrder?.customer_email) {
+        EmailService.sendOrderConfirmation(createdOrder.customer_email, orderId, grandTotal).catch(() => {});
+      }
+      return createdOrder;
     } catch (error) {
       await connection.rollback();
       logger.error('Order creation failed:', error);
@@ -188,6 +263,7 @@ class OrderService {
         for (const item of items) {
           await InventoryModel.incrementStock(conn, item.inventory_id, item.quantity);
         }
+        await ExpiryService.releaseOrderAllocations(conn, orderId);
         await conn.execute(
           'UPDATE orders SET order_status = ?, cancellation_reason = ?, updated_at = NOW() WHERE order_id = ?',
           ['cancelled', reason, orderId]
@@ -198,6 +274,12 @@ class OrderService {
           [newStatus, orderId]
         );
       }
+
+      await conn.execute(
+        `INSERT INTO order_status_history (order_id, status, changed_by, notes)
+         VALUES (?, ?, ?, ?)`,
+        [orderId, newStatus, updatedBy || null, reason || null]
+      );
 
       // Auto-create delivery assignment when ready for QuickBasket home delivery
       if (
@@ -233,7 +315,13 @@ class OrderService {
       }
 
       await conn.commit();
-      return await OrderModel.getOrderWithDetails(orderId);
+      const updated = await OrderModel.getOrderWithDetails(orderId);
+      this._emitOrderEvent(orderId, 'order_status', { order_id: Number(orderId), status: newStatus });
+      this._emitOrderEvent(orderId, 'delivery:statusUpdated', { order_id: Number(orderId), status: newStatus });
+      if (updated?.customer_email) {
+        EmailService.sendOrderStatusUpdate(updated.customer_email, orderId, newStatus).catch(() => {});
+      }
+      return updated;
     } catch (error) {
       await conn.rollback();
       throw error;

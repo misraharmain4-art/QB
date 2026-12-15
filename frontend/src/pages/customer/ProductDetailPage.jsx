@@ -1,7 +1,7 @@
 ﻿import { useState } from 'react';
-import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
 import {
-  Plus, Minus, ShoppingCart, Star, Store, ArrowLeft,
+  Plus, Minus, ShoppingCart, Store,
   Package, ChevronRight, CheckCircle2, AlertTriangle, XCircle
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -22,8 +22,7 @@ export default function ProductDetailPage() {
   const { productId } = useParams();
   const [searchParams] = useSearchParams();
   const storeId        = searchParams.get('store');
-  const navigate       = useNavigate();
-  const { cartItems, addItem, updateItem, removeItem } = useCart();
+  const { cartItems, addItem, updateItem } = useCart();
   const { location } = useLocation();
   const [qty, setQty] = useState(1);
 
@@ -131,6 +130,11 @@ export default function ProductDetailPage() {
               {inventory.availability_status === 'low_stock' && (
                 <p className="text-xs text-yellow-600 font-medium">
                   Only {inventory.quantity_available} left in stock
+                </p>
+              )}
+              {data.freshness?.earliest_expiry && (
+                <p className="text-xs text-primary bg-mint/60 rounded-lg px-2.5 py-1.5 font-medium">
+                  Freshness verified · Best before {new Date(data.freshness.earliest_expiry).toLocaleDateString('en-IN')}
                 </p>
               )}
 

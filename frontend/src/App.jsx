@@ -1,7 +1,9 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { LocationProvider } from './context/LocationContext';
 import ProtectedRoute from './components/common/ProtectedRoute';
+import LoadingSpinner from './components/common/LoadingSpinner';
 
 // ── Auth pages ────────────────────────────────────────────────────────────────
 import LoginPage            from './pages/auth/LoginPage';
@@ -21,27 +23,34 @@ import OrdersPage           from './pages/customer/OrdersPage';
 import OrderDetailPage      from './pages/customer/OrderDetailPage';
 import ProfilePage          from './pages/customer/ProfilePage';
 
-// ── Shopkeeper pages ──────────────────────────────────────────────────────────
-import SKDashboard          from './pages/shopkeeper/SKDashboard';
-import SKStorePage          from './pages/shopkeeper/SKStorePage';
-import SKInventoryPage      from './pages/shopkeeper/SKInventoryPage';
-import SKOrdersPage         from './pages/shopkeeper/SKOrdersPage';
-import SKOrderDetailPage    from './pages/shopkeeper/SKOrderDetailPage';
-import SKEarningsPage       from './pages/shopkeeper/SKEarningsPage';
+// ── Shopkeeper pages (lazy-loaded) ────────────────────────────────────────────
+const SKDashboard       = lazy(() => import('./pages/shopkeeper/SKDashboard'));
+const SKStorePage       = lazy(() => import('./pages/shopkeeper/SKStorePage'));
+const SKInventoryPage   = lazy(() => import('./pages/shopkeeper/SKInventoryPage'));
+const SKOrdersPage      = lazy(() => import('./pages/shopkeeper/SKOrdersPage'));
+const SKOrderDetailPage = lazy(() => import('./pages/shopkeeper/SKOrderDetailPage'));
+const SKEarningsPage    = lazy(() => import('./pages/shopkeeper/SKEarningsPage'));
+const SKExpiryPage      = lazy(() => import('./pages/shopkeeper/SKExpiryPage'));
 
-// ── Delivery partner pages ────────────────────────────────────────────────────
-import DPDashboard          from './pages/delivery/DPDashboard';
-import DPAssignmentsPage    from './pages/delivery/DPAssignmentsPage';
-import DPDeliveryPage       from './pages/delivery/DPDeliveryPage';
-import DPEarningsPage       from './pages/delivery/DPEarningsPage';
+// ── Delivery partner pages (lazy-loaded) ──────────────────────────────────────
+const DPDashboard       = lazy(() => import('./pages/delivery/DPDashboard'));
+const DPAssignmentsPage = lazy(() => import('./pages/delivery/DPAssignmentsPage'));
+const DPDeliveryPage    = lazy(() => import('./pages/delivery/DPDeliveryPage'));
+const DPEarningsPage    = lazy(() => import('./pages/delivery/DPEarningsPage'));
 
-// ── Admin pages ───────────────────────────────────────────────────────────────
-import AdminDashboard       from './pages/admin/AdminDashboard';
-import AdminUsersPage       from './pages/admin/AdminUsersPage';
-import AdminStoresPage      from './pages/admin/AdminStoresPage';
-import AdminOrdersPage      from './pages/admin/AdminOrdersPage';
-import AdminFinancePage     from './pages/admin/AdminFinancePage';
-import AdminConfigPage      from './pages/admin/AdminConfigPage';
+// ── Admin pages (lazy-loaded) ─────────────────────────────────────────────────
+const AdminDashboard    = lazy(() => import('./pages/admin/AdminDashboard'));
+const AdminUsersPage    = lazy(() => import('./pages/admin/AdminUsersPage'));
+const AdminStoresPage   = lazy(() => import('./pages/admin/AdminStoresPage'));
+const AdminOrdersPage   = lazy(() => import('./pages/admin/AdminOrdersPage'));
+const AdminFinancePage    = lazy(() => import('./pages/admin/AdminFinancePage'));
+const AdminConfigPage     = lazy(() => import('./pages/admin/AdminConfigPage'));
+const AdminProductsPage   = lazy(() => import('./pages/admin/AdminProductsPage'));
+const AdminCategoriesPage = lazy(() => import('./pages/admin/AdminCategoriesPage'));
+const AdminExpiryPage     = lazy(() => import('./pages/admin/AdminExpiryPage'));
+const AdminDeliveriesPage = lazy(() => import('./pages/admin/AdminDeliveriesPage'));
+const AdminCouponsPage    = lazy(() => import('./pages/admin/AdminCouponsPage'));
+const AdminOperationsPage = lazy(() => import('./pages/admin/AdminOperationsPage'));
 
 // ── Layouts ───────────────────────────────────────────────────────────────────
 import CustomerLayout       from './layouts/CustomerLayout';
@@ -55,6 +64,7 @@ export default function App() {
   return (
     <AuthProvider>
       <LocationProvider>
+        <Suspense fallback={<LoadingSpinner fullscreen />}>
         <Routes>
         {/* ── Public auth routes ─────────────────────────────────────────── */}
         <Route path="/login"           element={<LoginPage />} />
@@ -88,6 +98,7 @@ export default function App() {
             <Route path="/shopkeeper"                      element={<SKDashboard />} />
             <Route path="/shopkeeper/store"                element={<SKStorePage />} />
             <Route path="/shopkeeper/inventory"            element={<SKInventoryPage />} />
+            <Route path="/shopkeeper/expiry"               element={<SKExpiryPage />} />
             <Route path="/shopkeeper/orders"               element={<SKOrdersPage />} />
             <Route path="/shopkeeper/orders/:orderId"      element={<SKOrderDetailPage />} />
             <Route path="/shopkeeper/earnings"             element={<SKEarningsPage />} />
@@ -109,10 +120,16 @@ export default function App() {
           <Route element={<DashboardLayout role="admin" />}>
             <Route path="/admin"           element={<AdminDashboard />} />
             <Route path="/admin/users"     element={<AdminUsersPage />} />
-            <Route path="/admin/stores"    element={<AdminStoresPage />} />
-            <Route path="/admin/orders"    element={<AdminOrdersPage />} />
-            <Route path="/admin/finance"   element={<AdminFinancePage />} />
-            <Route path="/admin/config"    element={<AdminConfigPage />} />
+            <Route path="/admin/stores"     element={<AdminStoresPage />} />
+            <Route path="/admin/products"   element={<AdminProductsPage />} />
+            <Route path="/admin/categories" element={<AdminCategoriesPage />} />
+            <Route path="/admin/orders"     element={<AdminOrdersPage />} />
+            <Route path="/admin/deliveries" element={<AdminDeliveriesPage />} />
+            <Route path="/admin/expiry"     element={<AdminExpiryPage />} />
+            <Route path="/admin/coupons"    element={<AdminCouponsPage />} />
+            <Route path="/admin/finance"    element={<AdminFinancePage />} />
+            <Route path="/admin/operations" element={<AdminOperationsPage />} />
+            <Route path="/admin/config"     element={<AdminConfigPage />} />
           </Route>
         </Route>
 
@@ -120,6 +137,7 @@ export default function App() {
         <Route path="/404" element={<NotFoundPage />} />
         <Route path="*"    element={<Navigate to="/404" replace />} />
         </Routes>
+        </Suspense>
       </LocationProvider>
     </AuthProvider>
   );

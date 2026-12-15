@@ -27,6 +27,7 @@ async function syncDatabase() {
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'quickbasket',
     multipleStatements: true,
+    allowPublicKeyRetrieval: true,
   });
 
   try {
@@ -37,6 +38,98 @@ async function syncDatabase() {
     console.log('2. Reconciling columns/ENUMs with schema.sql...');
     await addColumnIfMissing(conn, 'addresses', 'label', "VARCHAR(50) NOT NULL DEFAULT 'Home'");
     await addColumnIfMissing(conn, 'products', 'sku', 'VARCHAR(100) NULL');
+    await addColumnIfMissing(conn, 'products', 'cloudinary_public_id', 'VARCHAR(255) NULL');
+    await addColumnIfMissing(conn, 'products', 'approval_status', "ENUM('draft','pending','approved','rejected','suspended','archived') NOT NULL DEFAULT 'approved'");
+    await addColumnIfMissing(conn, 'products', 'discount_price', 'DECIMAL(10,2) NULL');
+    await addColumnIfMissing(conn, 'stores', 'cloudinary_public_id', 'VARCHAR(255) NULL');
+
+    // Create Phase 6/7 & Expiry/Coupons/Delivery Proof tables
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS inventory_batches (
+        batch_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        store_id INT UNSIGNED NOT NULL,
+        inventory_id INT UNSIGNED NULL,
+        product_id INT UNSIGNED NOT NULL,
+        batch_number VARCHAR(100) NOT NULL,
+        mfg_date DATE NULL,
+        expiry_date DATE NOT NULL,
+        purchase_date DATE NULL,
+        purchase_price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        selling_price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        received_qty INT UNSIGNED NOT NULL DEFAULT 0,
+        available_qty INT UNSIGNED NOT NULL DEFAULT 0,
+        reserved_qty INT UNSIGNED NOT NULL DEFAULT 0,
+        supplier_name VARCHAR(150) NULL,
+        status ENUM('fresh','expiring_soon','critical','expiring_today','expired','disposed') NOT NULL DEFAULT 'fresh',
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_store_prod (store_id, product_id),
+        INDEX idx_expiry (expiry_date),
+        INDEX idx_status (status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS expiry_alerts (
+        alert_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        batch_id INT UNSIGNED NOT NULL,
+        store_id INT UNSIGNED NOT NULL,
+        threshold_days INT NOT NULL,
+        message VARCHAR(500) NOT NULL,
+        is_read TINYINT(1) NOT NULL DEFAULT 0,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_batch_threshold (batch_id, threshold_days),
+        INDEX idx_store_read (store_id, is_read)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS coupons (
+        coupon_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        code VARCHAR(50) NOT NULL UNIQUE,
+        discount_type ENUM('percentage','fixed') NOT NULL DEFAULT 'percentage',
+        discount_value DECIMAL(10,2) NOT NULL,
+        min_order_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        max_discount DECIMAL(10,2) NULL,
+        usage_limit INT UNSIGNED NULL,
+        used_count INT UNSIGNED NOT NULL DEFAULT 0,
+        start_date DATE NULL,
+        expiry_date DATE NULL,
+        is_active TINYINT(1) NOT NULL DEFAULT 1,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS order_status_history (
+        history_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        order_id INT UNSIGNED NOT NULL,
+        status VARCHAR(50) NOT NULL,
+        changed_by INT UNSIGNED NULL,
+        notes VARCHAR(500) NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_order (order_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS delivery_proof (
+        proof_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        order_id INT UNSIGNED NOT NULL,
+        assignment_id INT UNSIGNED NOT NULL,
+        delivery_partner_id INT UNSIGNED NOT NULL,
+        otp_code VARCHAR(10) NULL,
+        latitude DECIMAL(10,7) NULL,
+        longitude DECIMAL(10,7) NULL,
+        verified_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_order (order_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS order_batch_allocations (
+        allocation_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        order_id INT UNSIGNED NOT NULL,
+        batch_id INT UNSIGNED NOT NULL,
+        product_id INT UNSIGNED NOT NULL,
+        quantity INT UNSIGNED NOT NULL,
+        released TINYINT(1) NOT NULL DEFAULT 0,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_order (order_id),
+        INDEX idx_batch (batch_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+    await addColumnIfMissing(conn, 'users', 'cloudinary_public_id', 'VARCHAR(255) NULL');
     await addColumnIfMissing(conn, 'orders', 'cancellation_reason', 'TEXT NULL');
     await addColumnIfMissing(conn, 'store_reviews', 'cleanliness_rating', 'TINYINT NULL');
     await addColumnIfMissing(conn, 'store_reviews', 'availability_rating', 'TINYINT NULL');
@@ -295,6 +388,14 @@ async function syncDatabase() {
         );
       }
     }
+
+    // Seed default platform coupons idempotently
+    await conn.query(
+      `INSERT IGNORE INTO coupons (code, discount_type, discount_value, min_order_amount, max_discount, usage_limit, is_active)
+       VALUES
+         ('WELCOME50', 'fixed', 50, 199, 50, 1000, 1),
+         ('FRESH10', 'percentage', 10, 100, 75, 1000, 1)`
+    );
 
     const [tables] = await conn.query('SHOW TABLES');
     console.log(`\n✅ Sync complete! Total tables: ${tables.length}`);

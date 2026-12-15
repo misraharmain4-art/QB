@@ -38,7 +38,22 @@ class OrderModel extends BaseModel {
     const order = await this.findById(orderId);
     if (!order) return null;
     const items = await this.findItems(orderId);
-    return { ...order, items };
+    let status_history = [];
+    let delivery_proof = null;
+    try {
+      status_history = await this.query(
+        'SELECT history_id, status, changed_by, notes, created_at FROM order_status_history WHERE order_id = ? ORDER BY created_at ASC',
+        [orderId]
+      );
+      const proofs = await this.query(
+        'SELECT proof_id, otp_code, latitude, longitude, verified_at FROM delivery_proof WHERE order_id = ? ORDER BY verified_at DESC LIMIT 1',
+        [orderId]
+      );
+      delivery_proof = proofs[0] || null;
+    } catch {
+      /* optional tables if not yet synced */
+    }
+    return { ...order, items, status_history, delivery_proof };
   }
 
   static async findItems(orderId) {

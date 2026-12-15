@@ -8,6 +8,10 @@ const http       = require('http');
 const { Server } = require('socket.io');
 const app        = require('./app');
 const { testConnection, closePool } = require('./config/database');
+const { verifyAccessToken } = require('./utils/jwtHelper');
+const OrderModel = require('./models/OrderModel');
+const OrderService = require('./services/OrderService');
+const ExpiryService = require('./services/ExpiryService');
 const logger     = require('./utils/logger');
 
 const PORT = process.env.PORT || 5000;
@@ -36,13 +40,49 @@ const io = new Server(server, {
 
 // Attach io to app so controllers can emit events
 app.set('io', io);
+OrderService.setIO(io);
 
 // Socket handlers (implemented in Phase 11)
 // require('./sockets/trackingSocket')(io);
 // require('./sockets/notificationSocket')(io);
 
+io.use((socket, next) => {
+  const token = socket.handshake.auth?.token;
+  if (!token) return next();
+  try {
+    socket.user = verifyAccessToken(token);
+  } catch {
+    /* allow anonymous connection, but room joins require socket.user */
+  }
+  return next();
+});
+
 io.on('connection', (socket) => {
   logger.info(`Socket connected: ${socket.id}`);
+
+  socket.on('join_order', async (orderId) => {
+    if (!socket.user || !orderId) return;
+    try {
+      const order = await OrderModel.findById(orderId);
+      if (!order) return;
+      const uid = socket.user.user_id;
+      const role = socket.user.role;
+      const allowed =
+        role === 'admin' ||
+        order.customer_id === uid ||
+        order.owner_user_id === uid ||
+        order.delivery_partner_id === uid;
+      if (allowed) {
+        socket.join(`order:${orderId}`);
+      }
+    } catch (err) {
+      logger.error('Socket join_order error:', err.message);
+    }
+  });
+
+  socket.on('leave_order', (orderId) => {
+    if (orderId) socket.leave(`order:${orderId}`);
+  });
 
   socket.on('disconnect', () => {
     logger.info(`Socket disconnected: ${socket.id}`);
@@ -60,6 +100,17 @@ async function start() {
       logger.info(`🚀 QuickBasket API running on port ${PORT} [${process.env.NODE_ENV || 'development'}]`);
       logger.info(`📡 Frontend: ${process.env.FRONTEND_URL || 'http://localhost:5173'}`);
     });
+
+    // Scheduled background expiry checker (runs once after startup & every hour)
+    if (process.env.NODE_ENV !== 'test') {
+      const runScheduledExpiry = () => {
+        ExpiryService.runExpiryCheck()
+          .then((r) => logger.info(`Scheduled expiry scan: checked=${r.checked}, expired=${r.expiredCount}, newAlerts=${r.alertCount}`))
+          .catch((e) => logger.warn('Scheduled expiry scan skipped:', e.message));
+      };
+      setTimeout(runScheduledExpiry, 5000).unref();
+      setInterval(runScheduledExpiry, 60 * 60 * 1000).unref();
+    }
 
     // Handle EADDRINUSE error
     server.on('error', (err) => {

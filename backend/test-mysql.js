@@ -21,7 +21,8 @@ async function testConnection() {
       host: process.env.DB_HOST || '127.0.0.1',
       port: parseInt(process.env.DB_PORT || '3306', 10),
       user: process.env.DB_USER || 'root',
-      password: process.env.DB_PASSWORD || ''
+      password: process.env.DB_PASSWORD || '',
+      allowPublicKeyRetrieval: true
     });
     
     console.log('✓ Successfully connected to MySQL server');
@@ -50,7 +51,8 @@ async function testConnection() {
       port: parseInt(process.env.DB_PORT || '3306', 10),
       user: process.env.DB_USER || 'root',
       password: process.env.DB_PASSWORD || '',
-      database: process.env.DB_NAME || 'quickbasket'
+      database: process.env.DB_NAME || 'quickbasket',
+      allowPublicKeyRetrieval: true
     });
     
     console.log(`✓ Successfully connected to '${process.env.DB_NAME}' database`);

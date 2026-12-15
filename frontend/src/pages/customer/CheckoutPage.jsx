@@ -1,7 +1,7 @@
 ﻿import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { MapPin, Bike, Package2, CreditCard, Banknote, ChevronRight, Lock, Navigation } from 'lucide-react';
+import { MapPin, Bike, Package2, CreditCard, Banknote, ChevronRight, Lock, Navigation, Tag } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
@@ -36,6 +36,8 @@ export default function CheckoutPage() {
   const [deliveryMgmt, setDeliveryMgmt] = useState('quickbasket');
   const [paymentMethod, setPaymentMethod] = useState('razorpay');
   const [submitting, setSubmitting]     = useState(false);
+  const [couponInput, setCouponInput]   = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [coords, setCoords]             = useState(() =>
     location.source === 'gps' ? { latitude: location.lat, longitude: location.lng } : null
   );
@@ -61,7 +63,20 @@ export default function CheckoutPage() {
 
   const deliveryFee = fulfillment === 'home_delivery' ? 30 : 0;
   const platformFee = 10;
-  const grandTotal  = subtotal + deliveryFee + platformFee;
+  const discount    = appliedCoupon?.discount || 0;
+  const grandTotal  = Math.max(0, subtotal + deliveryFee + platformFee - discount);
+
+  const handleApplyCoupon = async () => {
+    if (!couponInput.trim()) return;
+    try {
+      const { data } = await api.post('/orders/validate-coupon', { coupon_code: couponInput.trim(), subtotal });
+      setAppliedCoupon({ code: data.data.code, discount: data.data.discount });
+      toast.success(`Coupon ${data.data.code} applied (-₹${data.data.discount})`);
+    } catch (err) {
+      setAppliedCoupon(null);
+      toast.error(err.response?.data?.error?.message || 'Invalid coupon');
+    }
+  };
 
   if (cartItems.length === 0) {
     return (
@@ -80,6 +95,7 @@ export default function CheckoutPage() {
         fulfillment_type:         fulfillment,
         delivery_management_type: fulfillment === 'self_pickup' ? 'self_pickup' : deliveryMgmt,
         payment_method:           paymentMethod,
+        ...(appliedCoupon?.code ? { coupon_code: appliedCoupon.code } : {}),
         ...(fulfillment === 'home_delivery' && {
           delivery_address: {
             address_line1: formData.address_line1,
@@ -312,12 +328,46 @@ export default function CheckoutPage() {
                 ))}
               </div>
 
+              {/* Coupon */}
+              <div className="space-y-2 border-t border-border pt-3">
+                <label className="text-xs font-medium text-text-muted flex items-center gap-1">
+                  <Tag className="w-3.5 h-3.5 text-primary" /> Promo / Coupon Code
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                    placeholder="e.g. WELCOME50"
+                    className="input py-1.5 text-xs flex-1"
+                  />
+                  {appliedCoupon ? (
+                    <button
+                      type="button"
+                      onClick={() => { setAppliedCoupon(null); setCouponInput(''); }}
+                      className="btn-outline text-xs py-1.5 px-3 text-red-500 border-red-200"
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <button type="button" onClick={handleApplyCoupon} className="btn-outline text-xs py-1.5 px-3">
+                      Apply
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {/* Totals */}
               <div className="space-y-2 text-sm border-t border-border pt-3">
                 <div className="flex justify-between text-text-muted">
                   <span>Subtotal</span>
                   <span>₹{subtotal.toFixed(2)}</span>
                 </div>
+                {discount > 0 && (
+                  <div className="flex justify-between text-green-600 font-medium">
+                    <span>Coupon ({appliedCoupon.code})</span>
+                    <span>-₹{discount.toFixed(2)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-text-muted">
                   <span>Delivery</span>
                   <span>{deliveryFee === 0 ? <span className="text-green-600">Free</span> : `₹${deliveryFee}`}</span>

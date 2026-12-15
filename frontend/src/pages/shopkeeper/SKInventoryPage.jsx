@@ -2,7 +2,7 @@
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { Plus, Pencil, Trash2, AlertTriangle, Package, Search } from 'lucide-react';
+import { Plus, Pencil, Trash2, AlertTriangle, Package, Search, Upload } from 'lucide-react';
 import api from '../../services/api';
 import PageHeader from '../../components/common/PageHeader';
 import Modal from '../../components/common/Modal';
@@ -102,6 +102,91 @@ function InventoryForm({ item, storeId, onClose }) {
   );
 }
 
+function SubmitNewProductForm({ onClose }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState({
+    category_id: '',
+    name: '',
+    brand: '',
+    sku: '',
+    unit: '500g',
+    price: '',
+    quantity_available: 10,
+    image_url: '',
+    batch_number: '',
+    expiry_date: '',
+  });
+
+  const { data: cats } = useQuery({
+    queryKey: ['public-categories'],
+    queryFn: () => api.get('/categories').then((r) => r.data.data?.categories || []),
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: (payload) => api.post('/shopkeeper/products', payload),
+    onSuccess: () => {
+      qc.invalidateQueries(['sk-inventory']);
+      qc.invalidateQueries(['sk-expiry-batches']);
+      toast.success('Product submitted (pending admin approval) & added to store!');
+      onClose();
+    },
+    onError: (e) => toast.error(e.response?.data?.error?.message || 'Submission failed'),
+  });
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); submitMutation.mutate(form); }} className="space-y-3">
+      <input required placeholder="Product Name *" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="input" />
+      <div className="grid grid-cols-2 gap-3">
+        <select required value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })} className="input">
+          <option value="">Category *</option>
+          {(cats || []).map((c) => <option key={c.category_id} value={c.category_id}>{c.name}</option>)}
+        </select>
+        <input required placeholder="Unit (e.g. 500g) *" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="input" />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <input placeholder="Brand" value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} className="input" />
+        <input placeholder="SKU" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} className="input" />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <input required type="number" step="0.01" placeholder="Selling Price (₹) *" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} className="input" />
+        <input required type="number" min="1" placeholder="Initial Qty *" value={form.quantity_available} onChange={(e) => setForm({ ...form, quantity_available: Number(e.target.value) })} className="input" />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <input placeholder="Batch # (optional)" value={form.batch_number} onChange={(e) => setForm({ ...form, batch_number: e.target.value })} className="input" />
+        <input type="date" value={form.expiry_date} onChange={(e) => setForm({ ...form, expiry_date: e.target.value })} className="input" title="Expiry Date" />
+      </div>
+      <div className="flex items-center gap-2">
+        <input placeholder="Image URL" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} className="input flex-1" />
+        <label className="btn-outline text-xs py-2 px-3 cursor-pointer shrink-0">
+          <Upload className="w-3.5 h-3.5 mr-1 inline" /> Upload
+          <input
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const fd = new FormData();
+              fd.append('image', file);
+              fd.append('folder', 'quickbasket/products');
+              try {
+                const { data: up } = await api.post('/upload/image', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+                setForm((p) => ({ ...p, image_url: up.data.url }));
+                toast.success('Image uploaded');
+              } catch (err) {
+                toast.error(err.response?.data?.error?.message || 'Upload failed');
+              }
+            }}
+          />
+        </label>
+      </div>
+      <button type="submit" disabled={submitMutation.isLoading} className="btn-primary w-full justify-center">
+        Submit Product
+      </button>
+    </form>
+  );
+}
+
 export default function SKInventoryPage() {
   const qc = useQueryClient();
   const [search, setSearch]     = useState('');
@@ -134,9 +219,14 @@ export default function SKInventoryPage() {
         subtitle="Manage your products, prices and stock"
         action={
           storeId ? (
-            <button onClick={() => setModal('add')} className="btn-primary text-sm gap-2">
-              <Plus className="w-4 h-4" /> Add Product
-            </button>
+            <div className="flex gap-2">
+              <button onClick={() => setModal('new_product')} className="btn-outline text-sm gap-1.5">
+                <Plus className="w-4 h-4" /> New Product
+              </button>
+              <button onClick={() => setModal('add')} className="btn-primary text-sm gap-2">
+                <Plus className="w-4 h-4" /> Add from Catalog
+              </button>
+            </div>
           ) : (
             <Link to="/shopkeeper/store" className="btn-primary text-sm gap-2">
               Register Store First
@@ -238,10 +328,18 @@ export default function SKInventoryPage() {
       <Modal
         open={modal !== null}
         onClose={() => setModal(null)}
-        title={modal === 'add' ? 'Add Product to Inventory' : 'Edit Inventory Item'}
+        title={
+          modal === 'add'
+            ? 'Add Product to Inventory'
+            : modal === 'new_product'
+              ? 'Submit New Catalog Product'
+              : 'Edit Inventory Item'
+        }
         size="md"
       >
-        {modal !== null && (
+        {modal === 'new_product' ? (
+          <SubmitNewProductForm onClose={() => setModal(null)} />
+        ) : modal !== null && (
           <InventoryForm
             item={modal === 'add' ? null : modal}
             storeId={storeId}

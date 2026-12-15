@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const OrderModel = require('../models/OrderModel');
+const EmailService = require('./EmailService');
 const { pool } = require('../config/database');
 const logger = require('../utils/logger');
 
@@ -81,6 +82,18 @@ class PaymentService {
       }
 
       const payRef = razorpay_payment_id || `pay_demo_${Date.now()}`;
+      const [[existingOrder]] = await conn.query(
+        'SELECT customer_id, payment_status, grand_total FROM orders WHERE order_id = ? FOR UPDATE',
+        [targetOrderId]
+      );
+      if (!existingOrder) {
+        throw Object.assign(new Error('Order not found for payment'), { statusCode: 404 });
+      }
+      if (existingOrder.payment_status === 'paid') {
+        await conn.commit();
+        return { success: true, order_id: targetOrderId, payment_id: payRef, idempotent: true };
+      }
+
       await conn.execute(
         `UPDATE payments SET payment_status = 'paid', gateway_reference = ?, idempotency_key = ?, verified_at = NOW()
          WHERE order_id = ?`,
@@ -94,12 +107,16 @@ class PaymentService {
 
       await conn.commit();
       logger.info(`Payment verified for order ${targetOrderId}: ${payRef}`);
+      const [[cust]] = await pool.query('SELECT email FROM users WHERE user_id = ? LIMIT 1', [existingOrder.customer_id]);
+      if (cust?.email) {
+        EmailService.sendPaymentNotification(cust.email, targetOrderId, 'paid', existingOrder.grand_total).catch(() => {});
+      }
       return { success: true, order_id: targetOrderId, payment_id: payRef };
     } catch (error) {
       await conn.rollback();
       throw error;
     } finally {
-      connectionRelease(conn);
+      conn.release();
     }
   }
 
@@ -112,18 +129,28 @@ class PaymentService {
   }
 
   static async processPaymentWebhook(payload, signature) {
+    const rawBody = Buffer.isBuffer(payload) ? payload.toString('utf8') : JSON.stringify(payload || {});
+    let parsed = payload;
+    if (Buffer.isBuffer(payload)) {
+      try {
+        parsed = JSON.parse(rawBody);
+      } catch {
+        throw Object.assign(new Error('Invalid webhook JSON payload'), { statusCode: 400 });
+      }
+    }
+
     const secret = process.env.RAZORPAY_WEBHOOK_SECRET || '';
     if (secret && !secret.includes('YOUR_')) {
-      const expected = crypto.createHmac('sha256', secret).update(JSON.stringify(payload)).digest('hex');
+      const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
       if (!signature || expected !== signature) {
         throw Object.assign(new Error('Invalid webhook signature'), { statusCode: 400 });
       }
     }
-    const entity = payload?.payload?.payment?.entity || payload;
+    const entity = parsed?.payload?.payment?.entity || parsed;
     return this.verifyPayment({
       razorpay_order_id: entity.order_id || entity.razorpay_order_id,
       razorpay_payment_id: entity.id || entity.razorpay_payment_id,
-      demo_mode: true,
+      demo_mode: this._isPlaceholderKey(),
     });
   }
 
@@ -131,14 +158,22 @@ class PaymentService {
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
-      const [[order]] = await conn.query('SELECT grand_total, payment_status FROM orders WHERE order_id = ?', [orderId]);
+      const [[order]] = await conn.query('SELECT customer_id, grand_total, payment_status FROM orders WHERE order_id = ? FOR UPDATE', [orderId]);
       if (!order) throw Object.assign(new Error('Order not found'), { statusCode: 404 });
+      if (order.payment_status === 'refunded') {
+        await conn.commit();
+        return { success: true, refundAmount: order.grand_total, reason, idempotent: true };
+      }
       if (order.payment_status !== 'paid') {
         throw Object.assign(new Error('Cannot refund - payment not completed'), { statusCode: 400 });
       }
-      await conn.execute("UPDATE orders SET payment_status = 'refunded', order_status = 'refunded' WHERE order_id = ?", [orderId]);
-      await conn.execute("UPDATE payments SET payment_status = 'refunded' WHERE order_id = ?", [orderId]);
+      await conn.execute("UPDATE orders SET payment_status = 'refunded', order_status = 'refunded', updated_at = NOW() WHERE order_id = ?", [orderId]);
+      await conn.execute("UPDATE payments SET payment_status = 'refunded', updated_at = NOW() WHERE order_id = ?", [orderId]);
       await conn.commit();
+      const [[cust]] = await pool.query('SELECT email FROM users WHERE user_id = ? LIMIT 1', [order.customer_id]);
+      if (cust?.email) {
+        EmailService.sendRefundNotification(cust.email, orderId, order.grand_total).catch(() => {});
+      }
       return { success: true, refundAmount: order.grand_total, reason };
     } catch (error) {
       await conn.rollback();

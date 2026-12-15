@@ -1,7 +1,7 @@
 ﻿import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Store, MapPin, Clock, Bike, Package2, Upload, Save, Navigation } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { MapPin, Clock, Bike, Package2, Upload, Save, Navigation } from 'lucide-react';
 import api from '../../services/api';
 import { useLocation } from '../../context/LocationContext';
 import PageHeader from '../../components/common/PageHeader';
@@ -124,12 +124,36 @@ export default function SKStorePage() {
 
         <div>
           <label className="label">Store Banner / Logo URL</label>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {logoVal && (
               <img src={logoVal} alt="Store preview" className="w-12 h-10 rounded-lg object-cover border border-border shrink-0" />
             )}
-            <input {...register('store_logo_url')} className="input"
+            <input {...register('store_logo_url')} className="input flex-1 min-w-[200px]"
                    placeholder="/images/stores/fresh-mart.jpg or https://..." />
+            <label className="btn-outline text-xs py-2 px-3 cursor-pointer shrink-0">
+              <Upload className="w-3.5 h-3.5 mr-1.5 inline" /> Upload
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const fd = new FormData();
+                  fd.append('image', file);
+                  fd.append('folder', 'quickbasket/stores');
+                  try {
+                    const { data: up } = await api.post('/upload/image', fd, {
+                      headers: { 'Content-Type': 'multipart/form-data' },
+                    });
+                    setValue('store_logo_url', up.data.url, { shouldDirty: true });
+                    toast.success('Image uploaded!');
+                  } catch (err) {
+                    toast.error(err.response?.data?.error?.message || 'Upload failed');
+                  }
+                }}
+              />
+            </label>
           </div>
         </div>
 

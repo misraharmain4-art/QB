@@ -49,6 +49,7 @@ router.get('/:id', async (req, res) => {
     }
 
     let inventory = null;
+    let freshness = null;
     if (storeId) {
       const [invRows] = await pool.execute(
         `SELECT si.*, s.store_name
@@ -61,6 +62,24 @@ router.get('/:id', async (req, res) => {
       inventory = invRows[0] || null;
       if (inventory?.unit_label) {
         product.unit_label = inventory.unit_label;
+      }
+      try {
+        const [[batchInfo]] = await pool.execute(
+          `SELECT MIN(expiry_date) AS earliest_expiry,
+                  COALESCE(SUM(available_qty), 0) AS valid_batch_qty
+           FROM inventory_batches
+           WHERE store_id = ? AND product_id = ? AND status NOT IN ('expired','disposed')
+             AND expiry_date >= CURDATE() AND available_qty > 0`,
+          [storeId, id]
+        );
+        if (batchInfo?.earliest_expiry) {
+          freshness = {
+            earliest_expiry: batchInfo.earliest_expiry,
+            valid_batch_qty: Number(batchInfo.valid_batch_qty || 0),
+          };
+        }
+      } catch {
+        /* optional batch table */
       }
     }
 
@@ -88,7 +107,7 @@ router.get('/:id', async (req, res) => {
       stores.sort((a, b) => a.distance_km - b.distance_km);
     }
 
-    return successResponse(res, { product, inventory, stores }, 'Product details retrieved');
+    return successResponse(res, { product, inventory, freshness, stores }, 'Product details retrieved');
   } catch (err) {
     logger.error('Get product detail error:', err);
     return errorResponse(res, err.message, 500);
