@@ -72,7 +72,49 @@ app.use(passport.initialize());
 // ── Rate limiting ─────────────────────────────────────────────────────────────
 app.use('/api/v1', apiLimiter);
 
-// ── Health check ─────────────────────────────────────────────────────────────
+// ── Root & Health check ───────────────────────────────────────────────────────
+app.get('/', (req, res) => {
+  const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim();
+  if (req.accepts(['json', 'html']) === 'html') {
+    return res.status(200).send(`<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QuickBasket API</title>
+    <style>
+      body { font-family: Inter, system-ui, sans-serif; background: #f8faf9; color: #111827; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; padding: 32px; max-width: 440px; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,.05); }
+      .badge { display: inline-block; background: #e8f7ef; color: #168A50; font-weight: 700; font-size: 12px; padding: 4px 12px; border-radius: 999px; margin-bottom: 12px; }
+      h1 { margin: 0 0 8px; font-size: 22px; }
+      p { color: #6b7280; font-size: 14px; line-height: 1.5; margin: 0 0 20px; }
+      a.btn { display: inline-block; background: #168A50; color: #fff; text-decoration: none; font-weight: 600; padding: 11px 20px; border-radius: 10px; }
+      .links { margin-top: 16px; font-size: 12px; color: #6b7280; }
+      .links a { color: #168A50; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="badge">● API ONLINE · PORT ${process.env.PORT || 5001}</div>
+      <h1>QuickBasket Backend API</h1>
+      <p>The REST API and Socket.IO server are running. Open the QuickBasket storefront and dashboards in the frontend app:</p>
+      <a class="btn" href="${frontendUrl}">Open QuickBasket App →</a>
+      <div class="links">Health: <a href="/health">/health</a> · API: <a href="/api/v1/health">/api/v1/health</a></div>
+    </div>
+  </body>
+</html>`);
+  }
+  return res.json({
+    status: 'ok',
+    service: 'QuickBasket API',
+    frontend: frontendUrl,
+    health: '/health',
+    api: '/api/v1/health',
+  });
+});
+
+app.get('/favicon.ico', (_req, res) => res.status(204).end());
+
 app.get('/health', (_req, res) =>
   res.json({ status: 'ok', service: 'QuickBasket API', timestamp: new Date().toISOString() })
 );

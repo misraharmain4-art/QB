@@ -8,6 +8,12 @@ afterAll(async () => {
 });
 
 describe('QuickBasket API Health & Security', () => {
+  test('GET / returns API info 200', async () => {
+    const res = await request(app).get('/').set('Accept', 'application/json');
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('ok');
+  });
+
   test('GET /health returns ok', async () => {
     const res = await request(app).get('/health');
     expect(res.status).toBe(200);
