@@ -593,14 +593,41 @@ router.get('/audit-logs', async (req, res) => {
 router.get('/delivery-agents', async (req, res) => {
   try {
     const [agents] = await pool.execute(
-      `SELECT u.user_id, u.name, u.email, u.status,
-              dp.availability_status, dp.approval_status, dp.vehicle_type, dp.phone
+      `SELECT u.user_id, u.name, u.email, u.status, u.created_at,
+              dp.availability_status, dp.approval_status, dp.vehicle_type, dp.phone,
+              (SELECT COUNT(*) FROM delivery_assignments da WHERE da.delivery_partner_id = u.user_id AND da.assignment_status = 'delivered') AS completed_deliveries,
+              (SELECT COUNT(*) FROM delivery_assignments da WHERE da.delivery_partner_id = u.user_id AND da.assignment_status IN ('accepted','picked_up')) AS active_deliveries,
+              (SELECT COALESCE(SUM(earning_amount), 0) FROM delivery_assignments da WHERE da.delivery_partner_id = u.user_id AND da.assignment_status = 'delivered') AS total_earnings
        FROM users u
        LEFT JOIN delivery_partner_profiles dp ON dp.user_id = u.user_id
-       WHERE u.role = 'delivery_partner' AND u.status = 'active'
-       ORDER BY dp.availability_status DESC, u.name ASC`
+       WHERE u.role = 'delivery_partner'
+       ORDER BY FIELD(u.status, 'active', 'suspended'), dp.availability_status DESC, u.name ASC`
     );
     return successResponse(res, { agents }, 'Delivery agents retrieved');
+  } catch (err) {
+    return errorResponse(res, err.message, 500);
+  }
+});
+
+router.patch('/delivery-agents/:id/status', async (req, res) => {
+  try {
+    const { approval_status, availability_status, user_status } = req.body;
+    const partnerId = req.params.id;
+    if (user_status && ['active', 'suspended'].includes(user_status)) {
+      await UserModel.updateStatus(partnerId, user_status);
+    }
+    if (approval_status || availability_status) {
+      await pool.execute(
+        `INSERT INTO delivery_partner_profiles (user_id, approval_status, availability_status)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           approval_status = COALESCE(VALUES(approval_status), approval_status),
+           availability_status = COALESCE(VALUES(availability_status), availability_status)`,
+        [partnerId, approval_status || 'approved', availability_status || 'offline']
+      );
+    }
+    await logAudit(req.user.user_id, 'delivery_partner_updated', 'delivery_partner_profiles', partnerId, req.body);
+    return successResponse(res, null, 'Delivery partner updated');
   } catch (err) {
     return errorResponse(res, err.message, 500);
   }
@@ -694,18 +721,25 @@ router.post('/deliveries/smart-assign', async (req, res) => {
 router.get('/deliveries', async (req, res) => {
   try {
     const [deliveries] = await pool.execute(
-      `SELECT da.*, o.order_status, o.grand_total, s.store_name, s.latitude AS store_lat, s.longitude AS store_lng,
+      `SELECT da.assignment_id, o.order_id, da.management_type, da.delivery_partner_id,
+              COALESCE(da.assignment_status, 'pending') AS assignment_status,
+              COALESCE(da.earning_amount, 20) AS earning_amount,
+              COALESCE(da.assigned_at, o.created_at) AS assigned_at,
+              o.order_status, o.grand_total, s.store_name, s.latitude AS store_lat, s.longitude AS store_lng,
               u.name AS partner_name, a.latitude AS delivery_lat, a.longitude AS delivery_lng,
               lu.latitude AS dp_lat, lu.longitude AS dp_lng
-       FROM delivery_assignments da
-       JOIN orders o ON o.order_id = da.order_id
+       FROM orders o
        JOIN stores s ON s.store_id = o.store_id
+       LEFT JOIN delivery_assignments da ON da.assignment_id = (
+         SELECT assignment_id FROM delivery_assignments WHERE order_id = o.order_id ORDER BY assignment_id DESC LIMIT 1
+       )
        LEFT JOIN users u ON u.user_id = da.delivery_partner_id
        LEFT JOIN addresses a ON a.address_id = o.delivery_address_id
        LEFT JOIN location_updates lu ON lu.update_id = (
          SELECT update_id FROM location_updates WHERE assignment_id = da.assignment_id ORDER BY update_id DESC LIMIT 1
        )
-       ORDER BY da.assigned_at DESC LIMIT 50`
+       WHERE o.fulfillment_type = 'home_delivery' AND o.order_status NOT IN ('cancelled','refunded')
+       ORDER BY COALESCE(da.assigned_at, o.created_at) DESC LIMIT 60`
     );
     return successResponse(res, { deliveries }, 'Deliveries retrieved');
   } catch (err) {

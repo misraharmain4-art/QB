@@ -34,6 +34,7 @@ const navItems = {
     { to: '/admin/orders',     label: 'Orders',     Icon: ClipboardList },
     { to: '/admin/returns',    label: 'Returns',    Icon: RotateCcw },
     { to: '/admin/deliveries', label: 'Deliveries', Icon: Truck },
+    { to: '/admin/delivery-partners', label: 'Delivery Partners', Icon: Users },
     { to: '/admin/expiry',     label: 'Expiry',     Icon: CalendarClock },
     { to: '/admin/coupons',    label: 'Coupons',    Icon: Tag },
     { to: '/admin/finance',    label: 'Finance',    Icon: DollarSign },

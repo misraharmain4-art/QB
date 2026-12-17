@@ -130,6 +130,31 @@ export default function LoginPage() {
               Create one
             </Link>
           </p>
+
+          {/* Quick Role Access */}
+          <div className="pt-3 border-t border-border space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-text-muted text-center">
+              Quick Portal Access (Demo)
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { label: 'Admin Portal', email: 'admin@quickbasket.in' },
+                { label: 'Shopkeeper', email: 'ravi@quickbasket.in' },
+                { label: 'Delivery Agent', email: 'delivery1@quickbasket.in' },
+                { label: 'Customer', email: 'priya@quickbasket.in' },
+              ].map((demo) => (
+                <button
+                  key={demo.email}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => onSubmit({ email: demo.email, password: 'Password@123' })}
+                  className="btn-outline text-xs py-1.5 px-2 justify-center"
+                >
+                  {demo.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     </div>

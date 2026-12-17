@@ -65,17 +65,17 @@ export default function AdminStoresPage() {
     { key: 'created_at', label: 'Registered', render: v => new Date(v).toLocaleDateString('en-IN') },
     { key: 'store_id', label: 'Actions', render: (id, row) => (
       <div className="flex gap-2">
+        {row.approval_status !== 'approved' && (
+          <button onClick={() => approveMutation.mutate({ id, action: 'approve' })}
+                  title="Approve / Activate" className="w-7 h-7 rounded-lg hover:bg-green-50 flex items-center justify-center">
+            <CheckCircle2 className="w-3.5 h-3.5 text-green-600" />
+          </button>
+        )}
         {row.approval_status === 'pending' && (
-          <>
-            <button onClick={() => approveMutation.mutate({ id, action: 'approve' })}
-                    title="Approve" className="w-7 h-7 rounded-lg hover:bg-green-50 flex items-center justify-center">
-              <CheckCircle2 className="w-3.5 h-3.5 text-green-500" />
-            </button>
-            <button onClick={() => approveMutation.mutate({ id, action: 'reject' })}
-                    title="Reject" className="w-7 h-7 rounded-lg hover:bg-red-50 flex items-center justify-center">
-              <XCircle className="w-3.5 h-3.5 text-red-400" />
-            </button>
-          </>
+          <button onClick={() => approveMutation.mutate({ id, action: 'reject' })}
+                  title="Reject" className="w-7 h-7 rounded-lg hover:bg-red-50 flex items-center justify-center">
+            <XCircle className="w-3.5 h-3.5 text-red-400" />
+          </button>
         )}
         {row.approval_status === 'approved' && (
           <button onClick={() => approveMutation.mutate({ id, action: 'suspend' })}

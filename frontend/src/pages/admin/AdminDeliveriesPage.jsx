@@ -42,8 +42,8 @@ export default function AdminDeliveriesPage() {
     onError: (e) => toast.error(e.response?.data?.error?.message || 'Smart assign failed'),
   });
 
-  const deliveries = (data?.deliveries || []).map((d) => ({ ...d, id: d.assignment_id }));
-  const agents = agentsData?.agents || [];
+  const deliveries = (data?.deliveries || []).map((d) => ({ ...d, id: d.assignment_id || `ord-${d.order_id}` }));
+  const agents = (agentsData?.agents || []).filter((a) => a.status === 'active');
 
   const pendingCount = deliveries.filter((d) => d.assignment_status === 'pending').length;
   const activeCount = deliveries.filter((d) => ['accepted', 'picked_up'].includes(d.assignment_status)).length;
