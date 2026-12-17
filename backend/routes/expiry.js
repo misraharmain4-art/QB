@@ -192,10 +192,96 @@ router.patch('/shopkeeper/batches/:id/dispose', authenticate, authorize('shopkee
     const store = await StoreModel.findByOwner(req.user.user_id);
     if (!store) return errorResponse(res, 'Store not found', 404);
     await pool.execute(
-      "UPDATE inventory_batches SET status = 'disposed', available_qty = 0 WHERE batch_id = ? AND store_id = ?",
+      "UPDATE inventory_batches SET status = 'disposed', wastage_qty = wastage_qty + available_qty, available_qty = 0 WHERE batch_id = ? AND store_id = ?",
       [req.params.id, store.store_id]
     );
     return successResponse(res, null, 'Batch disposed');
+  } catch (err) {
+    return errorResponse(res, err.message, 500);
+  }
+});
+
+// Shopkeeper approves near-expiry discount % & marks inventory verification timestamp
+router.post('/shopkeeper/batches/:id/discount', authenticate, authorize('shopkeeper'), async (req, res) => {
+  try {
+    const store = await StoreModel.findByOwner(req.user.user_id);
+    if (!store) return errorResponse(res, 'Store not found', 404);
+    const pct = Math.min(70, Math.max(0, Number(req.body.discount_pct || 0)));
+    await pool.execute(
+      'UPDATE inventory_batches SET near_expiry_discount_pct = ?, discount_approved = ?, last_verified_at = NOW() WHERE batch_id = ? AND store_id = ?',
+      [pct, pct > 0 ? 1 : 0, req.params.id, store.store_id]
+    );
+    return successResponse(res, { discount_pct: pct }, 'Near-expiry discount updated');
+  } catch (err) {
+    return errorResponse(res, err.message, 500);
+  }
+});
+
+// Shopkeeper Smart Store Assistant & Business Intelligence
+router.get('/shopkeeper/assistant', authenticate, authorize('shopkeeper'), async (req, res) => {
+  try {
+    const store = await StoreModel.findByOwner(req.user.user_id);
+    if (!store) return successResponse(res, { has_store: false }, 'No store registered');
+
+    const [[invVal]] = await pool.execute(
+      `SELECT COALESCE(SUM(price * quantity_available), 0) AS inventory_value,
+              COUNT(*) AS total_skus,
+              SUM(CASE WHEN availability_status IN ('low_stock','out_of_stock') THEN 1 ELSE 0 END) AS low_stock_skus
+       FROM store_inventory WHERE store_id = ?`,
+      [store.store_id]
+    );
+    const [[wastage]] = await pool.execute(
+      `SELECT COALESCE(SUM(CASE WHEN status IN ('expired','disposed') THEN (wastage_qty + available_qty) ELSE 0 END), 0) AS wastage_units,
+              COALESCE(SUM(CASE WHEN status IN ('expired','disposed') THEN (wastage_qty + available_qty) * purchase_price ELSE 0 END), 0) AS estimated_wastage_value
+       FROM inventory_batches WHERE store_id = ?`,
+      [store.store_id]
+    );
+    const [nearExpiry] = await pool.execute(
+      `SELECT b.batch_id, b.batch_number, p.name AS product_name, b.available_qty, b.expiry_date,
+              DATEDIFF(b.expiry_date, CURDATE()) AS days_left, b.near_expiry_discount_pct
+       FROM inventory_batches b
+       JOIN products p ON p.product_id = b.product_id
+       WHERE b.store_id = ? AND b.status IN ('expiring_soon','critical','expiring_today') AND b.available_qty > 0
+       ORDER BY b.expiry_date ASC LIMIT 10`,
+      [store.store_id]
+    );
+    const [fastMovers] = await pool.execute(
+      `SELECT oi.product_name_snapshot AS name, SUM(oi.quantity) AS units_sold, SUM(oi.line_total) AS sales
+       FROM order_items oi
+       JOIN orders o ON o.order_id = oi.order_id
+       WHERE o.store_id = ? AND o.order_status != 'cancelled'
+       GROUP BY oi.product_id, oi.product_name_snapshot
+       ORDER BY units_sold DESC LIMIT 6`,
+      [store.store_id]
+    );
+    const [restockSuggestions] = await pool.execute(
+      `SELECT si.inventory_id, p.name, si.quantity_available, si.price
+       FROM store_inventory si
+       JOIN products p ON p.product_id = si.product_id
+       WHERE si.store_id = ? AND si.quantity_available <= 10
+       ORDER BY si.quantity_available ASC LIMIT 8`,
+      [store.store_id]
+    );
+    const [[pendingReturns]] = await pool.execute(
+      "SELECT COUNT(*) AS cnt FROM return_requests WHERE store_id = ? AND status IN ('requested','under_review','inspection_pending')",
+      [store.store_id]
+    );
+
+    return successResponse(res, {
+      has_store: true,
+      confirmed_inventory_value: Number(invVal.inventory_value || 0),
+      total_skus: Number(invVal.total_skus || 0),
+      low_stock_skus: Number(invVal.low_stock_skus || 0),
+      wastage_units: Number(wastage.wastage_units || 0),
+      estimated_wastage_value: Number(wastage.estimated_wastage_value || 0),
+      pending_returns: Number(pendingReturns.cnt || 0),
+      near_expiry_recommendations: nearExpiry.map((b) => ({
+        ...b,
+        suggested_discount_pct: b.days_left <= 3 ? 30 : b.days_left <= 7 ? 20 : 10,
+      })),
+      fast_moving_products: fastMovers,
+      restock_suggestions: restockSuggestions,
+    }, 'Smart Store Assistant data retrieved');
   } catch (err) {
     return errorResponse(res, err.message, 500);
   }

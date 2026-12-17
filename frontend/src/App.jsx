@@ -22,6 +22,10 @@ import CheckoutPage         from './pages/customer/CheckoutPage';
 import OrdersPage           from './pages/customer/OrdersPage';
 import OrderDetailPage      from './pages/customer/OrderDetailPage';
 import ProfilePage          from './pages/customer/ProfilePage';
+const NeighborhoodDealsPage = lazy(() => import('./pages/customer/NeighborhoodDealsPage'));
+const RewardsPage           = lazy(() => import('./pages/customer/RewardsPage'));
+const HouseholdPlannerPage  = lazy(() => import('./pages/customer/HouseholdPlannerPage'));
+const CustomerReturnsPage   = lazy(() => import('./pages/customer/CustomerReturnsPage'));
 
 // ── Shopkeeper pages (lazy-loaded) ────────────────────────────────────────────
 const SKDashboard       = lazy(() => import('./pages/shopkeeper/SKDashboard'));
@@ -31,18 +35,22 @@ const SKOrdersPage      = lazy(() => import('./pages/shopkeeper/SKOrdersPage'));
 const SKOrderDetailPage = lazy(() => import('./pages/shopkeeper/SKOrderDetailPage'));
 const SKEarningsPage    = lazy(() => import('./pages/shopkeeper/SKEarningsPage'));
 const SKExpiryPage      = lazy(() => import('./pages/shopkeeper/SKExpiryPage'));
+const SKAssistantPage   = lazy(() => import('./pages/shopkeeper/SKAssistantPage'));
+const SKReturnsPage     = lazy(() => import('./pages/shopkeeper/SKReturnsPage'));
 
 // ── Delivery partner pages (lazy-loaded) ──────────────────────────────────────
 const DPDashboard       = lazy(() => import('./pages/delivery/DPDashboard'));
 const DPAssignmentsPage = lazy(() => import('./pages/delivery/DPAssignmentsPage'));
 const DPDeliveryPage    = lazy(() => import('./pages/delivery/DPDeliveryPage'));
 const DPEarningsPage    = lazy(() => import('./pages/delivery/DPEarningsPage'));
+const DPReturnPickupsPage = lazy(() => import('./pages/delivery/DPReturnPickupsPage'));
 
 // ── Admin pages (lazy-loaded) ─────────────────────────────────────────────────
 const AdminDashboard    = lazy(() => import('./pages/admin/AdminDashboard'));
 const AdminUsersPage    = lazy(() => import('./pages/admin/AdminUsersPage'));
 const AdminStoresPage   = lazy(() => import('./pages/admin/AdminStoresPage'));
 const AdminOrdersPage   = lazy(() => import('./pages/admin/AdminOrdersPage'));
+const AdminReturnsPage  = lazy(() => import('./pages/admin/AdminReturnsPage'));
 const AdminFinancePage    = lazy(() => import('./pages/admin/AdminFinancePage'));
 const AdminConfigPage     = lazy(() => import('./pages/admin/AdminConfigPage'));
 const AdminProductsPage   = lazy(() => import('./pages/admin/AdminProductsPage'));
@@ -79,6 +87,7 @@ export default function App() {
           <Route path="/stores"                element={<StoresPage />} />
           <Route path="/stores/:storeId"       element={<StoreDetailPage />} />
           <Route path="/products/:productId"   element={<ProductDetailPage />} />
+          <Route path="/deals"                 element={<NeighborhoodDealsPage />} />
           <Route path="/faq"                   element={<InfoPage type="faq" />} />
           <Route path="/terms"                 element={<InfoPage type="terms" />} />
           <Route path="/privacy"               element={<InfoPage type="privacy" />} />
@@ -88,6 +97,9 @@ export default function App() {
             <Route path="/checkout"            element={<CheckoutPage />} />
             <Route path="/orders"              element={<OrdersPage />} />
             <Route path="/orders/:orderId"     element={<OrderDetailPage />} />
+            <Route path="/rewards"             element={<RewardsPage />} />
+            <Route path="/planner"             element={<HouseholdPlannerPage />} />
+            <Route path="/returns"             element={<CustomerReturnsPage />} />
             <Route path="/profile"             element={<ProfilePage />} />
           </Route>
         </Route>
@@ -99,6 +111,8 @@ export default function App() {
             <Route path="/shopkeeper/store"                element={<SKStorePage />} />
             <Route path="/shopkeeper/inventory"            element={<SKInventoryPage />} />
             <Route path="/shopkeeper/expiry"               element={<SKExpiryPage />} />
+            <Route path="/shopkeeper/assistant"            element={<SKAssistantPage />} />
+            <Route path="/shopkeeper/returns"              element={<SKReturnsPage />} />
             <Route path="/shopkeeper/orders"               element={<SKOrdersPage />} />
             <Route path="/shopkeeper/orders/:orderId"      element={<SKOrderDetailPage />} />
             <Route path="/shopkeeper/earnings"             element={<SKEarningsPage />} />
@@ -111,6 +125,7 @@ export default function App() {
             <Route path="/delivery"                        element={<DPDashboard />} />
             <Route path="/delivery/assignments"            element={<DPAssignmentsPage />} />
             <Route path="/delivery/assignments/:id"        element={<DPDeliveryPage />} />
+            <Route path="/delivery/returns"                element={<DPReturnPickupsPage />} />
             <Route path="/delivery/earnings"               element={<DPEarningsPage />} />
           </Route>
         </Route>
@@ -124,6 +139,7 @@ export default function App() {
             <Route path="/admin/products"   element={<AdminProductsPage />} />
             <Route path="/admin/categories" element={<AdminCategoriesPage />} />
             <Route path="/admin/orders"     element={<AdminOrdersPage />} />
+            <Route path="/admin/returns"    element={<AdminReturnsPage />} />
             <Route path="/admin/deliveries" element={<AdminDeliveriesPage />} />
             <Route path="/admin/expiry"     element={<AdminExpiryPage />} />
             <Route path="/admin/coupons"    element={<AdminCouponsPage />} />

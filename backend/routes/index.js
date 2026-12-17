@@ -19,6 +19,9 @@ const expiryRoutes = require('./expiry');
 const shopkeeperRoutes = require('./shopkeeper');
 const deliveryRoutes = require('./delivery');
 const adminRoutes = require('./admin');
+const returnRoutes = require('./returns');
+const rewardRoutes = require('./rewards');
+const householdRoutes = require('./household');
 
 // Health check at /api/v1/health
 router.get('/health', (req, res) => {
@@ -47,5 +50,8 @@ router.use('/payments', paymentRoutes);
 router.use('/shopkeeper', shopkeeperRoutes);
 router.use('/delivery', deliveryRoutes);
 router.use('/admin', adminRoutes);
+router.use('/returns', returnRoutes);
+router.use('/rewards', rewardRoutes);
+router.use('/household', householdRoutes);
 
 module.exports = router;

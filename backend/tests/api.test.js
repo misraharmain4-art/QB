@@ -74,6 +74,28 @@ describe('QuickBasket API Health & Security', () => {
       .send('not-json');
     expect(res.status).toBe(400);
   });
+
+  test('GET /api/v1/returns/policies returns category return policies', async () => {
+    const res = await request(app).get('/api/v1/returns/policies');
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.data.policies)).toBe(true);
+  });
+
+  test('GET /api/v1/products/deals/neighborhood returns deals & arrivals', async () => {
+    const res = await request(app).get('/api/v1/products/deals/neighborhood');
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.data.zero_waste_deals)).toBe(true);
+  });
+
+  test('GET /api/v1/rewards/me rejects unauthenticated request with 401', async () => {
+    const res = await request(app).get('/api/v1/rewards/me');
+    expect(res.status).toBe(401);
+  });
+
+  test('GET /api/v1/household rejects unauthenticated request with 401', async () => {
+    const res = await request(app).get('/api/v1/household');
+    expect(res.status).toBe(401);
+  });
 });
 
 describe('ExpiryService classification', () => {

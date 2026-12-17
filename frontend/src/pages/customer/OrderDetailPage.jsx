@@ -1,15 +1,17 @@
 ﻿import { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import {
   Package, MapPin, Clock, CheckCircle2,
-  XCircle, Store, ChevronRight, Navigation
+  XCircle, Store, ChevronRight, Navigation, RotateCcw
 } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../services/api';
+import { useCart } from '../../context/CartContext';
 import { getStoredUser } from '../../utils/storage';
 import GoogleMapView from '../../components/common/GoogleMapView';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
+import Modal from '../../components/common/Modal';
 import toast from 'react-hot-toast';
 
 const STEPS = [
@@ -62,8 +64,12 @@ function ProgressBar({ status }) {
 
 export default function OrderDetailPage() {
   const { orderId } = useParams();
+  const navigate = useNavigate();
+  const { fetchCart } = useCart();
   const qc = useQueryClient();
   const [liveLoc, setLiveLoc] = useState(null);
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [returnForm, setReturnForm] = useState({ request_type: 'refund', reason: 'damaged_product', description: '' });
 
   const { data, isLoading } = useQuery({
     queryKey: ['order', orderId],
@@ -104,6 +110,26 @@ export default function OrderDetailPage() {
     onError: (e) => toast.error(e.response?.data?.error?.message || 'Could not cancel'),
   });
 
+  const reorderMutation = useMutation({
+    mutationFn: () => api.post(`/orders/${orderId}/reorder`),
+    onSuccess: async (res) => {
+      await fetchCart();
+      toast.success(res.data.message);
+      navigate('/cart');
+    },
+    onError: (e) => toast.error(e.response?.data?.error?.message || 'Reorder failed'),
+  });
+
+  const returnMutation = useMutation({
+    mutationFn: (payload) => api.post('/returns', { order_id: Number(orderId), ...payload }),
+    onSuccess: () => {
+      toast.success('Return / Exchange request submitted!');
+      setReturnOpen(false);
+      navigate('/returns');
+    },
+    onError: (e) => toast.error(e.response?.data?.error?.message || 'Request failed'),
+  });
+
   if (isLoading) return <LoadingSpinner fullscreen />;
   if (!data) return <p className="page-container py-16 text-center text-text-muted">Order not found.</p>;
 
@@ -130,13 +156,25 @@ export default function OrderDetailPage() {
             {new Date(order.created_at).toLocaleString('en-IN')}
           </p>
         </div>
-        {canCancel && (
-          <button onClick={() => cancelMutation.mutate()}
-                  disabled={cancelMutation.isLoading}
-                  className="text-sm text-red-500 hover:text-red-600 font-semibold border border-red-200 hover:bg-red-50 px-4 py-2 rounded-xl transition-colors">
-            Cancel Order
-          </button>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {order.order_status === 'delivered' && (
+            <>
+              <button onClick={() => reorderMutation.mutate()} className="btn-outline text-xs py-2 px-3 gap-1.5">
+                <RotateCcw className="w-3.5 h-3.5 text-primary" /> Reorder
+              </button>
+              <button onClick={() => setReturnOpen(true)} className="btn-primary text-xs py-2 px-3">
+                Return / Exchange
+              </button>
+            </>
+          )}
+          {canCancel && (
+            <button onClick={() => cancelMutation.mutate()}
+                    disabled={cancelMutation.isLoading}
+                    className="text-sm text-red-500 hover:text-red-600 font-semibold border border-red-200 hover:bg-red-50 px-4 py-2 rounded-xl transition-colors">
+              Cancel Order
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Progress */}
@@ -285,6 +323,43 @@ export default function OrderDetailPage() {
           )}
         </div>
       </div>
+
+      <Modal open={returnOpen} onClose={() => setReturnOpen(false)} title={`Return / Exchange Order #${orderId}`}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            returnMutation.mutate(returnForm);
+          }}
+          className="space-y-3"
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <select value={returnForm.request_type} onChange={(e) => setReturnForm({ ...returnForm, request_type: e.target.value })} className="input text-sm">
+              <option value="refund">Refund</option>
+              <option value="exchange">Exchange</option>
+            </select>
+            <select value={returnForm.reason} onChange={(e) => setReturnForm({ ...returnForm, reason: e.target.value })} className="input text-sm">
+              <option value="damaged_product">Damaged product</option>
+              <option value="wrong_product">Wrong product</option>
+              <option value="missing_item">Missing item</option>
+              <option value="expired_product">Expired product</option>
+              <option value="poor_quality">Poor quality</option>
+              <option value="incorrect_quantity">Incorrect quantity</option>
+              <option value="not_as_described">Not as described</option>
+            </select>
+          </div>
+          <textarea
+            required
+            rows={3}
+            placeholder="Describe the issue with item(s)..."
+            value={returnForm.description}
+            onChange={(e) => setReturnForm({ ...returnForm, description: e.target.value })}
+            className="input text-sm"
+          />
+          <button type="submit" disabled={returnMutation.isLoading} className="btn-primary w-full justify-center">
+            Submit Request
+          </button>
+        </form>
+      </Modal>
     </div>
   );
 }

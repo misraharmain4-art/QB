@@ -41,7 +41,17 @@ async function syncDatabase() {
     await addColumnIfMissing(conn, 'products', 'cloudinary_public_id', 'VARCHAR(255) NULL');
     await addColumnIfMissing(conn, 'products', 'approval_status', "ENUM('draft','pending','approved','rejected','suspended','archived') NOT NULL DEFAULT 'approved'");
     await addColumnIfMissing(conn, 'products', 'discount_price', 'DECIMAL(10,2) NULL');
+    await addColumnIfMissing(conn, 'products', 'ingredients', 'TEXT NULL');
+    await addColumnIfMissing(conn, 'products', 'storage_instructions', 'VARCHAR(255) NULL');
     await addColumnIfMissing(conn, 'stores', 'cloudinary_public_id', 'VARCHAR(255) NULL');
+    await addColumnIfMissing(conn, 'complaints', 'photo_url', 'VARCHAR(500) NULL');
+    await addColumnIfMissing(conn, 'complaints', 'order_item_id', 'INT UNSIGNED NULL');
+    await addColumnIfMissing(conn, 'inventory_batches', 'last_verified_at', 'TIMESTAMP NULL');
+    await addColumnIfMissing(conn, 'inventory_batches', 'damaged_qty', 'INT UNSIGNED NOT NULL DEFAULT 0');
+    await addColumnIfMissing(conn, 'inventory_batches', 'wastage_qty', 'INT UNSIGNED NOT NULL DEFAULT 0');
+    await addColumnIfMissing(conn, 'inventory_batches', 'near_expiry_discount_pct', 'DECIMAL(5,2) NOT NULL DEFAULT 0.00');
+    await addColumnIfMissing(conn, 'inventory_batches', 'discount_approved', 'TINYINT(1) NOT NULL DEFAULT 0');
+    await addColumnIfMissing(conn, 'users', 'notification_prefs', 'JSON NULL');
 
     // Create Phase 6/7 & Expiry/Coupons/Delivery Proof tables
     await conn.query(`
@@ -127,6 +137,144 @@ async function syncDatabase() {
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_order (order_id),
         INDEX idx_batch (batch_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS wishlists (
+        wishlist_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        customer_id INT UNSIGNED NOT NULL,
+        product_id INT UNSIGNED NOT NULL,
+        store_id INT UNSIGNED NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_customer_product (customer_id, product_id),
+        INDEX idx_customer (customer_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS return_policies (
+        policy_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        category_id INT UNSIGNED NULL,
+        category_slug VARCHAR(80) NULL UNIQUE,
+        policy_name VARCHAR(120) NOT NULL,
+        return_window_hours INT UNSIGNED NOT NULL DEFAULT 24,
+        exchange_allowed TINYINT(1) NOT NULL DEFAULT 1,
+        refund_allowed TINYINT(1) NOT NULL DEFAULT 1,
+        requires_photo TINYINT(1) NOT NULL DEFAULT 1,
+        food_safety_quarantine TINYINT(1) NOT NULL DEFAULT 1,
+        description VARCHAR(500) NOT NULL,
+        is_active TINYINT(1) NOT NULL DEFAULT 1,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS return_requests (
+        return_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        order_id INT UNSIGNED NOT NULL,
+        customer_id INT UNSIGNED NOT NULL,
+        store_id INT UNSIGNED NOT NULL,
+        request_type ENUM('refund','exchange') NOT NULL DEFAULT 'refund',
+        reason ENUM('damaged_product','wrong_product','missing_item','expired_product','poor_quality','incorrect_quantity','not_as_described','other') NOT NULL,
+        description TEXT NOT NULL,
+        photo_url VARCHAR(500) NULL,
+        status ENUM('requested','under_review','approved','rejected','pickup_scheduled','pickup_assigned','picked_up','inspection_pending','inspection_completed','refund_processing','refund_completed','exchange_processing','replacement_dispatched','exchange_completed','cancelled','escalated') NOT NULL DEFAULT 'requested',
+        refund_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        exchange_order_id INT UNSIGNED NULL,
+        delivery_partner_id INT UNSIGNED NULL,
+        inspection_result ENUM('pending','damaged','quarantined','non_resalable','resalable') NOT NULL DEFAULT 'pending',
+        resolution_note VARCHAR(500) NULL,
+        resolved_by INT UNSIGNED NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_order (order_id),
+        INDEX idx_store_status (store_id, status),
+        INDEX idx_customer (customer_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS return_request_items (
+        return_item_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        return_id INT UNSIGNED NOT NULL,
+        order_item_id INT UNSIGNED NOT NULL,
+        product_id INT UNSIGNED NOT NULL,
+        quantity INT UNSIGNED NOT NULL DEFAULT 1,
+        unit_price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        replacement_product_id INT UNSIGNED NULL,
+        replacement_price DECIMAL(10,2) NULL,
+        INDEX idx_return (return_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS return_status_history (
+        history_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        return_id INT UNSIGNED NOT NULL,
+        status VARCHAR(50) NOT NULL,
+        changed_by INT UNSIGNED NULL,
+        notes VARCHAR(500) NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_return (return_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS reward_accounts (
+        account_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        user_id INT UNSIGNED NOT NULL UNIQUE,
+        points_balance INT NOT NULL DEFAULT 0,
+        lifetime_points INT NOT NULL DEFAULT 0,
+        cashback_balance DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        tier ENUM('Bronze','Silver','Gold','Neighborhood Champion') NOT NULL DEFAULT 'Bronze',
+        referral_code VARCHAR(32) NOT NULL UNIQUE,
+        referred_by INT UNSIGNED NULL,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS reward_transactions (
+        tx_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        user_id INT UNSIGNED NOT NULL,
+        role VARCHAR(32) NOT NULL,
+        tx_type ENUM('earn_order','earn_referral','earn_milestone','earn_low_waste','redeem','adjustment') NOT NULL,
+        points_delta INT NOT NULL DEFAULT 0,
+        amount_delta DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+        reference_id VARCHAR(100) NOT NULL,
+        description VARCHAR(300) NOT NULL,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_user_ref (user_id, reference_id),
+        INDEX idx_user (user_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS household_groups (
+        group_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        owner_user_id INT UNSIGNED NOT NULL,
+        monthly_budget DECIMAL(10,2) NOT NULL DEFAULT 5000.00,
+        invite_code VARCHAR(20) NOT NULL UNIQUE,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS household_members (
+        member_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        group_id INT UNSIGNED NOT NULL,
+        user_id INT UNSIGNED NOT NULL,
+        member_role ENUM('owner','member') NOT NULL DEFAULT 'member',
+        joined_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_group_user (group_id, user_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS household_lists (
+        list_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        group_id INT UNSIGNED NOT NULL,
+        name VARCHAR(120) NOT NULL,
+        recurrence ENUM('none','weekly','monthly') NOT NULL DEFAULT 'weekly',
+        reminder_day VARCHAR(20) NULL,
+        is_saved_basket TINYINT(1) NOT NULL DEFAULT 0,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_group (group_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+      CREATE TABLE IF NOT EXISTS household_list_items (
+        list_item_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        list_id INT UNSIGNED NOT NULL,
+        product_id INT UNSIGNED NOT NULL,
+        store_id INT UNSIGNED NULL,
+        quantity INT UNSIGNED NOT NULL DEFAULT 1,
+        assigned_to INT UNSIGNED NULL,
+        is_checked TINYINT(1) NOT NULL DEFAULT 0,
+        notes VARCHAR(255) NULL,
+        updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_list (list_id)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
     await addColumnIfMissing(conn, 'users', 'cloudinary_public_id', 'VARCHAR(255) NULL');
@@ -396,6 +544,80 @@ async function syncDatabase() {
          ('WELCOME50', 'fixed', 50, 199, 50, 1000, 1),
          ('FRESH10', 'percentage', 10, 100, 75, 1000, 1)`
     );
+
+    // Seed category-specific return policies idempotently
+    await conn.query(
+      `INSERT IGNORE INTO return_policies
+        (category_slug, policy_name, return_window_hours, exchange_allowed, refund_allowed, requires_photo, food_safety_quarantine, description)
+       VALUES
+         ('vegetables', 'Fresh Produce Quality Guarantee', 12, 1, 1, 1, 1, 'Quality, damage, or weight issues for fresh vegetables must be reported within 12 hours of delivery. Returned perishables are quarantined and never resold.'),
+         ('fruits', 'Fresh Fruits Quality Guarantee', 12, 1, 1, 1, 1, 'Spoiled or damaged fruits are eligible for instant review or replacement within 12 hours with photo proof.'),
+         ('dairy', 'Dairy Safety Policy', 6, 1, 1, 1, 1, 'Dairy items follow strict cold-chain safety. Spoiled, leaked, or expired items must be reported within 6 hours and are strictly quarantined.'),
+         ('bakery', 'Bakery Freshness Policy', 12, 1, 1, 1, 1, 'Damaged or stale bakery items qualify for refund or exchange within 12 hours of delivery.'),
+         ('rice-grains', 'Packaged Staples Policy', 48, 1, 1, 1, 0, 'Unopened, damaged, or wrong packaged grains may be returned or exchanged within 48 hours.'),
+         ('snacks', 'Packaged Snacks Policy', 48, 1, 1, 1, 0, 'Damaged seal, wrong item, or near/past-expiry snacks eligible within 48 hours.'),
+         ('beverages', 'Beverages Policy', 48, 1, 1, 1, 0, 'Leaking, damaged, or wrong beverages eligible for replacement or refund within 48 hours.'),
+         ('household', 'Household Non-Perishables Policy', 168, 1, 1, 0, 0, 'Unused household products eligible for 7-day (168h) return or exchange.'),
+         ('personal-care', 'Personal Care Policy', 168, 1, 1, 1, 0, 'Unopened/damaged personal care items eligible within 7 days (168h).'),
+         ('default', 'Standard Grocery Safety Policy', 24, 1, 1, 1, 1, 'Wrong, missing, damaged, or expired items are eligible for resolution within 24 hours.')`
+    );
+
+    // Seed truthful storage instructions and basic ingredients for Freshness Passport
+    const productMeta = {
+      'Full Cream Milk': ['Pasteurized standardized toned/full-cream milk', 'Keep refrigerated at 2°C – 4°C. Consume within 24h after opening.'],
+      'Curd': ['Pasteurized milk, active lactic cultures', 'Refrigerate at 2°C – 6°C. Do not freeze.'],
+      'Paneer': ['Cow/Buffalo milk solids, citric acid', 'Keep refrigerated at 0°C – 4°C in original pack.'],
+      'Whole Wheat Bread': ['Whole wheat flour, yeast, salt, vegetable oil', 'Store in cool dry place away from direct sunlight.'],
+      'Tomatoes': ['Fresh farm-harvested tomatoes', 'Store in cool ventilated basket or crisper drawer.'],
+      'Onions': ['Fresh red/pink onions', 'Store in a cool, dry, well-ventilated dark place.'],
+      'Potatoes': ['Fresh table potatoes', 'Store in cool dry dark place; avoid refrigeration.'],
+      'Spinach': ['Fresh green spinach leaves', 'Wash thoroughly before cooking. Refrigerate wrapped in paper towel.'],
+      'Apple': ['Fresh Shimla/Royal Gala apples', 'Refrigerate crisp; wash before eating.'],
+      'Banana': ['Fresh ripe bananas', 'Keep at room temperature away from direct sun.'],
+      'Orange': ['Fresh sweet oranges', 'Store in cool dry place or refrigerate up to 7 days.'],
+      'Basmati Rice': ['Aged extra-long grain basmati rice', 'Store in airtight container in a dry, pest-free place.'],
+      'Toor Dal': ['Unpolished split pigeon peas', 'Store in airtight dry jar away from moisture.'],
+    };
+    for (const [pName, [ingr, storage]] of Object.entries(productMeta)) {
+      await conn.query(
+        'UPDATE products SET ingredients = COALESCE(ingredients, ?), storage_instructions = COALESCE(storage_instructions, ?) WHERE name = ?',
+        [ingr, storage, pName]
+      );
+    }
+
+    // Seed sample tracked batches for dairy/produce if inventory_batches is empty so Freshness Passport & Zero-Waste deals have real DB records
+    const [[{ batchCnt }]] = await conn.query('SELECT COUNT(*) AS batchCnt FROM inventory_batches');
+    if (batchCnt === 0) {
+      const [sampleInv] = await conn.query(
+        `SELECT si.inventory_id, si.store_id, si.product_id, si.price, p.name
+         FROM store_inventory si
+         JOIN products p ON p.product_id = si.product_id
+         WHERE si.store_id IN (SELECT store_id FROM stores WHERE approval_status = 'approved')
+         LIMIT 8`
+      );
+      for (let i = 0; i < sampleInv.length; i++) {
+        const sInv = sampleInv[i];
+        const daysAhead = i < 2 ? 4 : i < 4 ? 12 : 45; // Mix of near-expiry (4d), check-recommended (12d), and fresh (45d)
+        const discountPct = daysAhead <= 5 ? 20 : 0;
+        await conn.query(
+          `INSERT INTO inventory_batches
+            (store_id, inventory_id, product_id, batch_number, mfg_date, expiry_date, purchase_price, selling_price, received_qty, available_qty, supplier_name, status, last_verified_at, near_expiry_discount_pct, discount_approved)
+           VALUES (?, ?, ?, ?, DATE_SUB(CURDATE(), INTERVAL 2 DAY), DATE_ADD(CURDATE(), INTERVAL ? DAY), ?, ?, 25, 25, 'Local Verified Farms Co.', ?, NOW(), ?, ?)`,
+          [
+            sInv.store_id,
+            sInv.inventory_id,
+            sInv.product_id,
+            `QB-${sInv.store_id}${sInv.product_id}-A`,
+            daysAhead,
+            Math.max(10, Number(sInv.price) * 0.78),
+            sInv.price,
+            daysAhead <= 7 ? 'critical' : daysAhead <= 30 ? 'expiring_soon' : 'fresh',
+            discountPct,
+            discountPct > 0 ? 1 : 0,
+          ]
+        );
+      }
+    }
 
     const [tables] = await conn.query('SHOW TABLES');
     console.log(`\n✅ Sync complete! Total tables: ${tables.length}`);

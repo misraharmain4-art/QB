@@ -33,6 +33,15 @@ export default function AdminDeliveriesPage() {
     onError: (e) => toast.error(e.response?.data?.error?.message || 'Assignment failed'),
   });
 
+  const smartAssignMutation = useMutation({
+    mutationFn: (order_id) => api.post('/admin/deliveries/smart-assign', { order_id }),
+    onSuccess: (res) => {
+      qc.invalidateQueries(['admin-deliveries']);
+      toast.success(res.data.data?.reason || 'Smart assigned');
+    },
+    onError: (e) => toast.error(e.response?.data?.error?.message || 'Smart assign failed'),
+  });
+
   const deliveries = (data?.deliveries || []).map((d) => ({ ...d, id: d.assignment_id }));
   const agents = agentsData?.agents || [];
 
@@ -71,6 +80,14 @@ export default function AdminDeliveriesPage() {
               className="btn-primary py-1 px-2 text-xs"
             >
               Assign
+            </button>
+            <button
+              type="button"
+              onClick={() => smartAssignMutation.mutate(row.order_id)}
+              className="btn-outline py-1 px-2 text-xs"
+              title="Fair workload auto-assign"
+            >
+              Auto
             </button>
           </div>
         ) : (

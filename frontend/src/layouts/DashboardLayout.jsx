@@ -2,7 +2,8 @@
 import {
   LayoutDashboard, Store, Package, ShoppingBag, DollarSign,
   Users, Settings, LogOut, Truck, ClipboardList, ShoppingCart,
-  TrendingUp, Menu, Tag, CalendarClock, Layers, ShieldAlert
+  TrendingUp, Menu, Tag, CalendarClock, Layers, ShieldAlert,
+  Sparkles, RotateCcw
 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
@@ -10,15 +11,18 @@ import { useAuth } from '../context/AuthContext';
 const navItems = {
   shopkeeper: [
     { to: '/shopkeeper',           label: 'Dashboard',   Icon: LayoutDashboard },
+    { to: '/shopkeeper/assistant', label: 'Smart Assistant', Icon: Sparkles },
     { to: '/shopkeeper/store',     label: 'My Store',    Icon: Store },
     { to: '/shopkeeper/inventory', label: 'Inventory',   Icon: Package },
     { to: '/shopkeeper/expiry',    label: 'Expiry',      Icon: CalendarClock },
     { to: '/shopkeeper/orders',    label: 'Orders',      Icon: ShoppingBag },
+    { to: '/shopkeeper/returns',   label: 'Returns',     Icon: RotateCcw },
     { to: '/shopkeeper/earnings',  label: 'Earnings',    Icon: DollarSign },
   ],
   delivery_partner: [
     { to: '/delivery',             label: 'Dashboard',    Icon: LayoutDashboard },
     { to: '/delivery/assignments', label: 'Deliveries',   Icon: Truck },
+    { to: '/delivery/returns',     label: 'Return Pickups', Icon: RotateCcw },
     { to: '/delivery/earnings',    label: 'Earnings',     Icon: TrendingUp },
   ],
   admin: [
@@ -28,6 +32,7 @@ const navItems = {
     { to: '/admin/products',   label: 'Products',   Icon: Package },
     { to: '/admin/categories', label: 'Categories', Icon: Layers },
     { to: '/admin/orders',     label: 'Orders',     Icon: ClipboardList },
+    { to: '/admin/returns',    label: 'Returns',    Icon: RotateCcw },
     { to: '/admin/deliveries', label: 'Deliveries', Icon: Truck },
     { to: '/admin/expiry',     label: 'Expiry',     Icon: CalendarClock },
     { to: '/admin/coupons',    label: 'Coupons',    Icon: Tag },

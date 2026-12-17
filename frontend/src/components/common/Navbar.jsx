@@ -151,13 +151,43 @@ export default function Navbar() {
                       Dashboard
                     </Link>
                     {user.role === 'customer' && (
-                      <Link to="/orders"
-                            onClick={() => setUserDropdown(false)}
-                            className="flex items-center gap-3 px-4 py-2.5 text-sm
-                                       hover:bg-mint text-text-muted hover:text-primary transition-colors">
-                        <Package className="w-4 h-4" />
-                        My Orders
-                      </Link>
+                      <>
+                        <Link to="/orders"
+                              onClick={() => setUserDropdown(false)}
+                              className="flex items-center gap-3 px-4 py-2.5 text-sm
+                                         hover:bg-mint text-text-muted hover:text-primary transition-colors">
+                          <Package className="w-4 h-4" />
+                          My Orders
+                        </Link>
+                        <Link to="/deals"
+                              onClick={() => setUserDropdown(false)}
+                              className="flex items-center gap-3 px-4 py-2.5 text-sm
+                                         hover:bg-mint text-text-muted hover:text-primary transition-colors">
+                          <Store className="w-4 h-4" />
+                          Zero-Waste Deals
+                        </Link>
+                        <Link to="/planner"
+                              onClick={() => setUserDropdown(false)}
+                              className="flex items-center gap-3 px-4 py-2.5 text-sm
+                                         hover:bg-mint text-text-muted hover:text-primary transition-colors">
+                          <Package className="w-4 h-4" />
+                          Family Planner
+                        </Link>
+                        <Link to="/rewards"
+                              onClick={() => setUserDropdown(false)}
+                              className="flex items-center gap-3 px-4 py-2.5 text-sm
+                                         hover:bg-mint text-text-muted hover:text-primary transition-colors">
+                          <Package className="w-4 h-4" />
+                          Rewards
+                        </Link>
+                        <Link to="/returns"
+                              onClick={() => setUserDropdown(false)}
+                              className="flex items-center gap-3 px-4 py-2.5 text-sm
+                                         hover:bg-mint text-text-muted hover:text-primary transition-colors">
+                          <Package className="w-4 h-4" />
+                          Returns & Quality
+                        </Link>
+                      </>
                     )}
                     <Link to="/profile"
                           onClick={() => setUserDropdown(false)}

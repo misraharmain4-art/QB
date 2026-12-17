@@ -156,7 +156,7 @@ export default function HomePage() {
               Just a Click Away.
             </h1>
             <p className="text-white/70 text-base mb-8 max-w-lg">
-              Fresh groceries from local stores delivered to your door in minutes.
+              More than quick delivery. A smarter way to shop locally — verified freshness, fair prices, and neighborhood stores.
             </p>
 
             <HeroSearch />
@@ -203,8 +203,20 @@ export default function HomePage() {
       </section>
 
       {/* ── Promo banner ───────────────────────────────────────────────────── */}
-      <section className="page-container mt-10">
-        <PromoBanner />
+      <section className="page-container mt-10 grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2">
+          <PromoBanner />
+        </div>
+        <div className="rounded-2xl bg-mint border border-primary/20 p-6 flex flex-col justify-between gap-4">
+          <div>
+            <span className="badge badge-green text-xs mb-2">Freshness · Zero-Waste</span>
+            <h3 className="font-display text-xl font-bold text-text">Neighborhood Fresh & Zero-Waste Deals</h3>
+            <p className="text-xs text-text-muted mt-1">Shop near-expiry verified batches at discounts & check Freshness Passports.</p>
+          </div>
+          <Link to="/deals" className="btn-primary text-sm justify-center">
+            Explore Deals <ArrowRight className="w-4 h-4 ml-1" />
+          </Link>
+        </div>
       </section>
 
       {/* ── Nearby Stores ─────────────────────────────────────────────────── */}

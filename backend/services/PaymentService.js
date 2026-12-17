@@ -154,27 +154,28 @@ class PaymentService {
     });
   }
 
-  static async processRefund(orderId, reason) {
+  static async processRefund(orderId, reason, amountOverride = null) {
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
       const [[order]] = await conn.query('SELECT customer_id, grand_total, payment_status FROM orders WHERE order_id = ? FOR UPDATE', [orderId]);
       if (!order) throw Object.assign(new Error('Order not found'), { statusCode: 404 });
-      if (order.payment_status === 'refunded') {
+      if (order.payment_status === 'refunded' && amountOverride === null) {
         await conn.commit();
         return { success: true, refundAmount: order.grand_total, reason, idempotent: true };
       }
-      if (order.payment_status !== 'paid') {
+      if (order.payment_status !== 'paid' && order.payment_status !== 'refunded') {
         throw Object.assign(new Error('Cannot refund - payment not completed'), { statusCode: 400 });
       }
+      const refundAmt = amountOverride !== null ? Math.min(Number(order.grand_total), Math.max(0.01, Number(amountOverride))) : Number(order.grand_total);
       await conn.execute("UPDATE orders SET payment_status = 'refunded', order_status = 'refunded', updated_at = NOW() WHERE order_id = ?", [orderId]);
       await conn.execute("UPDATE payments SET payment_status = 'refunded', updated_at = NOW() WHERE order_id = ?", [orderId]);
       await conn.commit();
       const [[cust]] = await pool.query('SELECT email FROM users WHERE user_id = ? LIMIT 1', [order.customer_id]);
       if (cust?.email) {
-        EmailService.sendRefundNotification(cust.email, orderId, order.grand_total).catch(() => {});
+        EmailService.sendRefundNotification(cust.email, orderId, refundAmt).catch(() => {});
       }
-      return { success: true, refundAmount: order.grand_total, reason };
+      return { success: true, refundAmount: refundAmt, reason };
     } catch (error) {
       await conn.rollback();
       throw error;

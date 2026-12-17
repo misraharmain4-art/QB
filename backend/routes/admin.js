@@ -646,6 +646,51 @@ router.post('/deliveries/assign', async (req, res) => {
   }
 });
 
+// Fair Smart Auto-Assignment: selects online/active agent with lowest active workload
+router.post('/deliveries/smart-assign', async (req, res) => {
+  try {
+    const { order_id } = req.body;
+    if (!order_id) return errorResponse(res, 'order_id is required', 400);
+
+    const [candidates] = await pool.execute(
+      `SELECT u.user_id, u.name, dp.availability_status,
+              (SELECT COUNT(*) FROM delivery_assignments da
+               WHERE da.delivery_partner_id = u.user_id AND da.assignment_status IN ('accepted','picked_up')) AS active_jobs
+       FROM users u
+       LEFT JOIN delivery_partner_profiles dp ON dp.user_id = u.user_id
+       WHERE u.role = 'delivery_partner' AND u.status = 'active'
+       ORDER BY IF(dp.availability_status = 'online', 0, 1) ASC, active_jobs ASC, u.user_id ASC
+       LIMIT 1`
+    );
+    const chosen = candidates[0];
+    if (!chosen) return errorResponse(res, 'No active delivery partner available', 404);
+
+    const [[existing]] = await pool.execute(
+      'SELECT assignment_id FROM delivery_assignments WHERE order_id = ? ORDER BY assignment_id DESC LIMIT 1',
+      [order_id]
+    );
+    let assignmentId = existing?.assignment_id;
+    if (assignmentId) {
+      await pool.execute(
+        "UPDATE delivery_assignments SET delivery_partner_id = ?, assignment_status = 'accepted', accepted_at = NOW() WHERE assignment_id = ?",
+        [chosen.user_id, assignmentId]
+      );
+    } else {
+      const [ins] = await pool.execute(
+        "INSERT INTO delivery_assignments (order_id, management_type, delivery_partner_id, assignment_status, earning_amount, accepted_at) VALUES (?, 'quickbasket', ?, 'accepted', 20, NOW())",
+        [order_id, chosen.user_id]
+      );
+      assignmentId = ins.insertId;
+    }
+    await pool.execute("UPDATE orders SET order_status = IF(order_status IN ('placed','confirmed','preparing','ready'), 'assigned', order_status) WHERE order_id = ?", [order_id]);
+    const reason = `Fair-score selected ${chosen.name} (${chosen.active_jobs} active deliveries, status=${chosen.availability_status || 'active'})`;
+    await logAudit(req.user.user_id, 'smart_delivery_assigned', 'delivery_assignments', assignmentId, { order_id, partner_id: chosen.user_id, reason });
+    return successResponse(res, { assignment_id: assignmentId, partner: chosen, reason }, 'Smart assignment completed');
+  } catch (err) {
+    return errorResponse(res, err.message, 500);
+  }
+});
+
 router.get('/deliveries', async (req, res) => {
   try {
     const [deliveries] = await pool.execute(

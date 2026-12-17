@@ -4,6 +4,7 @@ const InventoryModel = require('../models/InventoryModel');
 const StoreModel = require('../models/StoreModel');
 const ExpiryService = require('./ExpiryService');
 const EmailService = require('./EmailService');
+const RewardService = require('./RewardService');
 const { pool } = require('../config/database');
 const logger = require('../utils/logger');
 
@@ -320,6 +321,37 @@ class OrderService {
       this._emitOrderEvent(orderId, 'delivery:statusUpdated', { order_id: Number(orderId), status: newStatus });
       if (updated?.customer_email) {
         EmailService.sendOrderStatusUpdate(updated.customer_email, orderId, newStatus).catch(() => {});
+      }
+      if (newStatus === 'delivered' && updated) {
+        const custPoints = Math.max(5, Math.floor(Number(updated.grand_total || 0) / 10));
+        RewardService.creditReward({
+          userId: updated.customer_id,
+          role: 'customer',
+          txType: 'earn_order',
+          pointsDelta: custPoints,
+          referenceId: `ORD-CUST-${orderId}`,
+          description: `Earned ${custPoints} loyalty points on Order #${orderId}`,
+        }).catch(() => {});
+        if (updated.owner_user_id) {
+          RewardService.creditReward({
+            userId: updated.owner_user_id,
+            role: 'shopkeeper',
+            txType: 'earn_milestone',
+            pointsDelta: 10,
+            referenceId: `ORD-SK-${orderId}`,
+            description: `Store fulfillment points for Order #${orderId}`,
+          }).catch(() => {});
+        }
+        if (updated.delivery_partner_id) {
+          RewardService.creditReward({
+            userId: updated.delivery_partner_id,
+            role: 'delivery_partner',
+            txType: 'earn_milestone',
+            pointsDelta: 15,
+            referenceId: `ORD-DP-${orderId}`,
+            description: `On-time delivery points for Order #${orderId}`,
+          }).catch(() => {});
+        }
       }
       return updated;
     } catch (error) {

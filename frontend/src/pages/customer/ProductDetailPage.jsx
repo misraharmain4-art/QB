@@ -2,10 +2,11 @@
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import {
   Plus, Minus, ShoppingCart, Store,
-  Package, ChevronRight, CheckCircle2, AlertTriangle, XCircle
+  Package, ChevronRight, CheckCircle2, AlertTriangle, XCircle, ShieldCheck, Heart
 } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation } from '@tanstack/react-query';
 import api from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useLocation } from '../../context/LocationContext';
 import StarRating from '../../components/common/StarRating';
@@ -22,6 +23,7 @@ export default function ProductDetailPage() {
   const { productId } = useParams();
   const [searchParams] = useSearchParams();
   const storeId        = searchParams.get('store');
+  const { user } = useAuth();
   const { cartItems, addItem, updateItem } = useCart();
   const { location } = useLocation();
   const [qty, setQty] = useState(1);
@@ -40,6 +42,12 @@ export default function ProductDetailPage() {
   const { data: reviewsData } = useQuery({
     queryKey: ['product-reviews', productId],
     queryFn: () => api.get(`/reviews/product/${productId}?limit=5`).then((r) => r.data.data),
+  });
+
+  const wishlistMutation = useMutation({
+    mutationFn: () => api.post('/users/wishlist', { product_id: Number(productId), store_id: storeId ? Number(storeId) : null }),
+    onSuccess: () => toast.success('Saved to wishlist'),
+    onError: () => toast.error('Sign in to save to wishlist'),
   });
 
   if (isLoading) return <LoadingSpinner fullscreen />;
@@ -181,6 +189,68 @@ export default function ProductDetailPage() {
               <p className="text-sm text-text-muted leading-relaxed">{product.description}</p>
             </div>
           )}
+
+          {/* Freshness Passport */}
+          {data.freshness_passport && (
+            <div className="card p-4 bg-mint/40 border-primary/20 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-semibold text-sm text-primary flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4" /> Freshness Passport
+                </h3>
+                <span className={`badge text-xs ${
+                  data.freshness_passport.freshness_status === 'Fresh'
+                    ? 'badge-green'
+                    : data.freshness_passport.freshness_status === 'Near Expiry'
+                      ? 'badge-red'
+                      : 'badge-yellow'
+                }`}>
+                  {data.freshness_passport.freshness_status}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs text-text-muted">
+                <p><strong>Store:</strong> {data.freshness_passport.store_name}</p>
+                <p><strong>Batch #:</strong> {data.freshness_passport.batch_number}</p>
+                {data.freshness_passport.mfg_date && (
+                  <p><strong>Packed:</strong> {new Date(data.freshness_passport.mfg_date).toLocaleDateString('en-IN')}</p>
+                )}
+                <p><strong>Best Before:</strong> {new Date(data.freshness_passport.expiry_date).toLocaleDateString('en-IN')}</p>
+                {data.freshness_passport.supplier_name && (
+                  <p><strong>Supplier:</strong> {data.freshness_passport.supplier_name}</p>
+                )}
+                {data.freshness_passport.last_verified_at && (
+                  <p><strong>Verified:</strong> {new Date(data.freshness_passport.last_verified_at).toLocaleDateString('en-IN')}</p>
+                )}
+              </div>
+              {data.freshness_passport.storage_instructions && (
+                <p className="text-xs text-text-muted pt-1 border-t border-border/60">
+                  <strong>Storage:</strong> {data.freshness_passport.storage_instructions}
+                </p>
+              )}
+              {data.freshness_passport.ingredients && (
+                <p className="text-xs text-text-muted">
+                  <strong>Ingredients:</strong> {data.freshness_passport.ingredients}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Category Return Policy + Wishlist */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {data.return_policy && (
+              <p className="text-xs text-text-muted flex-1">
+                <strong>Return Policy:</strong> {data.return_policy.policy_name} ({data.return_policy.return_window_hours}h window).
+              </p>
+            )}
+            {user && (
+              <button
+                type="button"
+                onClick={() => wishlistMutation.mutate()}
+                className="btn-outline text-xs py-1.5 px-3 gap-1.5 shrink-0"
+              >
+                <Heart className="w-3.5 h-3.5 text-red-500" /> Save to Wishlist
+              </button>
+            )}
+          </div>
 
           {/* Available at stores */}
           {stores.length > 0 && (
