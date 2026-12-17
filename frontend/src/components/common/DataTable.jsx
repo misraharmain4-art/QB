@@ -16,8 +16,8 @@ export default function DataTable({ columns, rows = [], loading, emptyMessage = 
       <table className="w-full text-sm">
         <thead>
           <tr className="bg-background border-b border-border">
-            {columns.map((col) => (
-              <th key={col.key}
+            {columns.map((col, idx) => (
+              <th key={`${col.key}-${idx}`}
                   className="px-4 py-3 text-left text-xs font-semibold text-text-muted uppercase tracking-wide whitespace-nowrap">
                 {col.label}
               </th>
@@ -35,8 +35,8 @@ export default function DataTable({ columns, rows = [], loading, emptyMessage = 
             rows.map((row, i) => (
               <tr key={row.id ?? i}
                   className="border-b border-border last:border-0 hover:bg-background/50 transition-colors">
-                {columns.map((col) => (
-                  <td key={col.key} className="px-4 py-3 text-text whitespace-nowrap">
+                {columns.map((col, idx) => (
+                  <td key={`${col.key}-${idx}`} className="px-4 py-3 text-text whitespace-nowrap">
                     {col.render ? col.render(row[col.key], row) : row[col.key] ?? '—'}
                   </td>
                 ))}

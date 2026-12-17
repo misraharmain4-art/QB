@@ -81,7 +81,7 @@ export default function NeighborhoodDealsPage() {
               <div key={d.batch_id} className="card p-4 flex flex-col justify-between space-y-3">
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="badge badge-yellow text-[11px]">{d.days_left}d left · {Math.round(d.near_expiry_discount_pct || 15)}% OFF</span>
+                    <span className="badge badge-yellow text-[11px]">{d.days_left}d left · {Math.round(Number(d.near_expiry_discount_pct) || 15)}% OFF</span>
                     <span className="text-[11px] text-text-muted">Batch {d.batch_number}</span>
                   </div>
                   <Link to={`/products/${d.product_id}?store=${d.store_id}`} className="font-semibold text-text hover:text-primary block">
